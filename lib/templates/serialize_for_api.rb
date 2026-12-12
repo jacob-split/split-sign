@@ -14,9 +14,15 @@ module Templates
 
     module_function
 
-    def call(template, schema_documents: template.schema_documents.preload(:blob), preview_image_attachments: nil,
+    def call(template, portal: false, disclosure_state: nil, daily_ach: false,
+             schema_documents: template.schema_documents.preload(:blob), preview_image_attachments: nil,
              expires_at: Accounts.link_expires_at(Account.new(id: template.account_id)))
       json = template.as_json(SERIALIZE_PARAMS)
+      if portal
+        json['fields'] = PortalFields.call(template, disclosure_state:, daily_ach:)
+        json['portal_daily_ach'] = daily_ach if template.id == 95
+        json['portal_disclosure_state'] = disclosure_state if disclosure_state.present? && template.id == 95
+      end
 
       preview_image_attachments ||=
         ActiveStorage::Attachment.joins(:blob)

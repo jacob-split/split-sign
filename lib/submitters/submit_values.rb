@@ -9,13 +9,7 @@ module Submitters
     NONEDITABLE_FIELD_TYPES = %w[stamp heading strikethrough].freeze
     PORTAL_ACTION_FIELD_TYPES = %w[signature initials].freeze
     PORTAL_SMS_VERIFICATION_ERROR = 'SMS verification is required before signing'
-    PORTAL_SMS_VERIFICATION_EVENT_TYPES = %w[send_2fa_sms phone_verified complete_verification].freeze
-    PORTAL_SMS_VERIFICATION_STACKS = %w[
-      onyx_private_client
-      payzli_private_client
-      default_payroc_tcg
-      epi_cygma_advantage
-    ].freeze
+    PORTAL_SMS_VERIFICATION_EVENT_TYPES = MerchantSigningProof::EVENTS
 
     STRFTIME_MAP = {
       'hour' => '%-k',
@@ -94,7 +88,7 @@ module Submitters
         submitter.values = maybe_remove_condition_values(submitter, required_field_uuids_acc:, portal_flow:)
       end
 
-      validate_portal_completion_groups!(submitter) if portal_flow && validate_required
+      validate_portal_snapshot!(submitter) if portal_flow && validate_required
 
       submitter.values = submitter.values.transform_values do |v|
         v == '{{date}}' ? Time.current.in_time_zone(submitter.account.timezone).to_date.to_s : v
@@ -312,42 +306,19 @@ module Submitters
       field['required'].present? && field['readonly'].blank?
     end
 
-    def portal_signing_flow?(submitter, request = nil)
-      return true if submitter.preferences['portal_signing_url'].present? || submitter.metadata['merchant_id'].present?
-      return false if request.blank?
-      return true if request.params[:portal_signing_flow] == 'true'
-
-      portal_origin = request.origin.to_s.match?(%r{\Ahttps://(www\.)?(split-llc\.com|ccsplit\.org)\z})
-      portal_referer = request.referer.to_s.match?(%r{\Ahttps://(www\.)?(split-llc\.com|ccsplit\.org)/portal/})
-
-      portal_origin || portal_referer
+    def portal_signing_flow?(submitter, _request = nil)
+      MerchantSigningProof.required?(submitter)
     end
 
     def portal_sms_verification_required?(submitter)
-      metadata = submitter.metadata || {}
-
-      return false if metadata['merchant_id'].blank?
-
-      ActiveModel::Type::Boolean.new.cast(metadata['requires_sms_verification']) ||
-        PORTAL_SMS_VERIFICATION_STACKS.include?(metadata['agreement_stack_key'].to_s)
+      MerchantSigningProof.required?(submitter)
     end
 
     def validate_portal_sms_verification!(submitter)
       return submitter unless portal_sms_verification_required?(submitter)
+      return submitter if MerchantSigningProof.valid?(submitter)
 
-      events = submitter.submission_events.where(event_type: PORTAL_SMS_VERIFICATION_EVENT_TYPES).to_a
-      complete_proof = PORTAL_SMS_VERIFICATION_EVENT_TYPES.all? do |event_type|
-        events.any? do |event|
-          event.event_type == event_type &&
-            event.data['channel'] == 'sms' &&
-            event.data['provider'] == 'telnyx_verify' &&
-            event.data['external_event_id'].present?
-        end
-      end
-
-      raise ValidationError, PORTAL_SMS_VERIFICATION_ERROR unless complete_proof
-
-      submitter
+      raise ValidationError, PORTAL_SMS_VERIFICATION_ERROR
     end
 
     def filter_portal_action_values(values, submitter)
@@ -363,37 +334,17 @@ module Submitters
     end
 
     def portal_action_field?(field)
-      PORTAL_ACTION_FIELD_TYPES.include?(field['type']) ||
-        field.dig('preferences', 'portal_signer_completion') == true
+      PORTAL_ACTION_FIELD_TYPES.include?(field['type'])
     end
 
-    def validate_portal_completion_groups!(submitter)
-      grouped_fields =
-        submitter.submission.template_fields
-                 .select do |field|
-                   field['submitter_uuid'] == submitter.uuid &&
-                     field['readonly'].blank? &&
-                     field.dig('preferences', 'portal_signer_completion') == true &&
-                     field.dig('preferences', 'portal_signer_completion_group').present? &&
-                     field.dig('preferences', 'portal_signer_completion_group_required') == true
-                 end
-                 .group_by { |field| field.dig('preferences', 'portal_signer_completion_group') }
-
-      grouped_fields.each_value do |fields|
-        choices = fields.group_by do |field|
-          field.dig('preferences', 'portal_signer_completion_group_choice').presence || field['uuid']
-        end
-        selected_choices = choices.values.select do |choice_fields|
-          choice_fields.any? { |field| ActiveModel::Type::Boolean.new.cast(submitter.values[field['uuid']]) }
-        end
-        selected_choice_complete =
-          selected_choices.one? &&
-          selected_choices.first.all? do |field|
-            ActiveModel::Type::Boolean.new.cast(submitter.values[field['uuid']])
-          end
-
-        raise RequiredFieldError, fields.first['uuid'] unless selected_choice_complete
+    # An older pending invitation may still request merchant data. It must
+    # be re-prepared from the completed application before it can be signed.
+    def validate_portal_snapshot!(submitter)
+      field = submitter.submission.template_fields.find do |item|
+        item['submitter_uuid'] == submitter.uuid && !portal_action_field?(item) &&
+          !item['readonly'] && item.dig('preferences', 'portal_signer_completion') == true
       end
+      raise RequiredFieldError, field['uuid'] if field
     end
 
     def check_field_areas_attachments(field, attachments_index)

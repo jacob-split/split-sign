@@ -35,9 +35,14 @@ class SubmissionsController < ApplicationController
 
   def new
     authorize!(:new, Submission)
+    redirect_to template_path(@template), alert: PortalAgreementRelease::MESSAGE if PortalAgreementRelease.managed?(@template)
   end
 
   def create
+    if PortalAgreementRelease.managed?(@template)
+      return redirect_to template_path(@template), alert: PortalAgreementRelease::MESSAGE
+    end
+
     save_template_message(@template, params) if params[:save_message] == '1'
 
     [params.delete(:subject), params.delete(:body)] if params[:is_custom_message] != '1'

@@ -134,7 +134,12 @@ module Api
       values = values.except(phone_field_uuid)
 
       submitter.values = submitter.values.merge(values) if values.present?
-      submitter.metadata = attrs[:metadata] if attrs.key?(:metadata)
+      if attrs.key?(:metadata)
+        # Metadata updates cannot unlink a merchant or change which packet is signed.
+        protected_keys = %w[merchant_id source agreement_stack_key requires_sms_verification sort_order]
+        binding = MerchantSigningProof.required?(submitter) ? submitter.metadata.slice(*protected_keys) : {}
+        submitter.metadata = (attrs[:metadata] || {}).to_h.stringify_keys.merge(binding)
+      end
 
       maybe_assign_completed_attributes(submitter, attrs)
 

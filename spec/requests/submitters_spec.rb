@@ -44,7 +44,8 @@ describe 'Submitter API' do
       get "/api/submitters/#{submitter.id}", headers: { 'x-auth-token': author.access_token.token }
 
       expect(response).to have_http_status(:ok)
-      expect(response.parsed_body).to eq(JSON.parse(submitter_body(submitter).to_json))
+      expected = submitter_body(submitter).merge(embed_src: "#{Docuseal::DEFAULT_APP_URL}/s/#{submitter.slug}")
+      expect(response.parsed_body).to eq(JSON.parse(expected.to_json))
     end
 
     it 'returns an authorization error if test account API token is used with a production submitter' do

@@ -1,6 +1,13 @@
 # frozen_string_literal: true
 
 describe 'Submission API' do
+  before do
+    # These are standalone submissions. Portal writes are exercised separately
+    # with selected templates in portal_packet_completion_spec.
+    allow(ControlPlaneClient).to receive(:find_merchant_for_document_context).and_return(nil)
+    allow(ControlPlaneClient).to receive(:archive_merchant_document).and_return([])
+  end
+
   let(:account) { create(:account, :with_testing_account) }
   let(:testing_account) { account.testing_accounts.first }
   let(:author) { create(:user, account:) }
@@ -11,6 +18,17 @@ describe 'Submission API' do
   let(:multiple_submitters_template) { create(:template, submitter_count: 3, account:, author:, folder:) }
   let(:testing_templates) do
     create_list(:template, 2, account: testing_account, author: testing_author, folder: testing_folder)
+  end
+
+  it 'rejects a direct invite for a reusable portal master before any submission is created' do
+    folder.update!(name: 'Portal Agreements')
+    master = templates.first
+    expect do
+      post '/api/submissions', params: { template_id: master.id, emails: 'qa@example.invalid' }.to_json,
+                               headers: { 'x-auth-token': author.access_token.token, 'content-type': 'application/json' }
+    end.not_to change(Submission, :count)
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(response.parsed_body['error']).to eq(PortalAgreementRelease::MESSAGE)
   end
 
   describe 'GET /api/submissions' do

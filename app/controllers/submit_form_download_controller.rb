@@ -8,6 +8,7 @@ class SubmitFormDownloadController < ApplicationController
 
   def index
     @submitter = Submitter.find_by!(slug: params[:submit_form_slug])
+    return head :forbidden unless MerchantSigningProof.accessible?(@submitter)
 
     return redirect_to submitter_download_index_path(@submitter.slug) if @submitter.completed_at?
 

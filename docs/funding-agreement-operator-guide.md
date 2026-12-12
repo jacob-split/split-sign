@@ -1,6 +1,27 @@
 # Funding agreement operator guide
 
-## Jacob's operating defaults (confirmed October 8, 2026)
+## Release through Portal Admin
+
+Open the merchant account and expand **Final step · Funding agreements**.
+Wait for all selected initial agreements and their SMS proof. Select the
+Future Receipts Purchase Agreement (95), the Payroc Letter of Direction
+(94) or both. The letter requires a signed Payroc application. Neither
+template belongs in the onboarding package or a generic template send.
+
+Enter the approved terms reference, agreement date and the applicable
+economics, bank branch details and verified disclosure inputs. Confirm
+the itemized net, the merchant state and all applicable fees. A charge of
+zero needs evidence. Confirm the selections and use **Send to merchant
+portal** only when the release is authorized. The published occurrences
+share a funding approval and require a new SMS verification. This action
+does not disburse money.
+
+A partial preparation is unavailable to the merchant. Check the existing
+release, original submission IDs and receipts before retrying. Never
+override a published approval. The former generation script validates
+input only. Historical template recovery scripts cannot authorize a send.
+
+## Economics confirmed October 8, 2026
 
 Purchase Price Paid to Merchant is the funded purchase price. Purchased Amount
 of Future Receipts equals that purchase price multiplied by the deal's factor
@@ -14,6 +35,8 @@ operator's existing checked frequency and variable-payment selections. Do not
 reset manually edited fields by regenerating from a master template.
 
 The optional daily ACH program is off unless Jacob explicitly requests it.
+Leave the bank verification page excluded in that case. When enabled, use
+the approved HTTPS bank website. Never collect a bank username or password.
 Preserve signatures or program fields he has removed. A separate contingent
 ACH authorization in the agreement is not the optional daily ACH program;
 do not remove or restore it by inference.
@@ -39,7 +62,9 @@ For source PDF SHA-256
 verified physical page numbers (one-based) are Utah/Florida 16, New York/
 California 17-18, Virginia 19-20, and Connecticut 21-23. The legacy JSON layout
 map is not reliable for indexing these disclosures. Recheck headings, page
-count and hash whenever the source changes; do not blindly reuse offsets.
+count and hash whenever the source changes. The Portal uses the separate
+checksum-bound layout in `lib/templates/portal_disclosures.json`. Confirm
+the provider-approved frequency and all estimates before release.
 
 Virginia Code section 6.2-2231(4) calls for an estimated number of payments
 based on projected sales volume. A variable schedule alone does not establish
@@ -62,9 +87,10 @@ Official references checked October 8, 2026:
 
 ## Editing and verification
 
-Read the live template first and preserve user changes and existing agreement
-history. Modify the existing unsigned draft, not a replacement. Snapshot before
-changes, compare after, render the affected pages and inspect their placement.
+Read the live template first and preserve user changes and agreement history.
+Keep an existing manually prepared draft separate from the automated flow.
+For an authorized edit, snapshot the original, compare the result, render
+the affected pages and inspect their placement.
 Keep duplicated amounts consistent and remove obsolete ambiguity notes only
 when their replacements are confirmed.
 

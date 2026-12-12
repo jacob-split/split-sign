@@ -13,7 +13,10 @@ class FixtureRunnerTest(unittest.TestCase):
         def docker(*args, **kwargs):
             calls.append(args)
             if args[:2] == ('network','create'):return 'owned-network-id'
-            if args[0] == 'create':return 'owned-db-id' if '-db' in args[2] else 'owned-app-id'
+            if args[0] == 'create':
+                return f"owned-{args[2].rsplit('-', 1)[1]}-id"
+            if args[:2] == ('image', 'inspect'):
+                return json.dumps(['PATH=/usr/local/bin', 'SMTP_PASSWORD=fixture-only'])
             if args[0] == 'exec':return '1'
             if args[:3] == ('inspect','--format','{{json .State}}'):
                 return json.dumps({'Status':'exited','ExitCode':exit_code})
@@ -32,12 +35,16 @@ class FixtureRunnerTest(unittest.TestCase):
         result,calls=self.run_fixture(exit_code=7)
         self.assertEqual(result,7)
         self.assertEqual([c for c in calls if c[0]=='rm'],
-                         [('rm','owned-app-id'),('rm','owned-db-id')])
+                         [('rm','owned-app-id'),('rm','owned-redis-id'),('rm','owned-db-id')])
         for c in calls:
             if c[0]=='create':
                 self.assertIn('split.watch.test=isolated',c)
                 self.assertIn('split.test.owner=split-sign',c)
-                self.assertRegex(c[2],r'^split-sign-test-[a-f0-9]{32}-(db|app)$')
+                self.assertRegex(c[2],r'^split-sign-test-[a-f0-9]{32}-(db|app|redis)$')
+                if c[2].endswith('-app'):
+                    self.assertIn('SMTP_PASSWORD=', c)
+                    self.assertNotIn('SMTP_PASSWORD=fixture-only', c)
+                    self.assertNotIn('PATH=', c)
         self.assertEqual(calls[-1],('network','rm','owned-network-id'))
 
     def test_smoke_checks_database_without_creating_app(self):
@@ -49,7 +56,7 @@ class FixtureRunnerTest(unittest.TestCase):
     def test_attachment_error_still_cleans_owned_ids(self):
         _,calls=self.run_fixture(attach_error=True)
         self.assertEqual([c for c in calls if c[0]=='rm'],
-                         [('rm','owned-app-id'),('rm','owned-db-id')])
+                         [('rm','owned-app-id'),('rm','owned-redis-id'),('rm','owned-db-id')])
 
 
 if __name__ == '__main__':

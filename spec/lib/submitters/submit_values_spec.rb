@@ -15,8 +15,17 @@ RSpec.describe Submitters::SubmitValues do
       {
         'channel' => 'sms',
         'provider' => 'telnyx_verify',
-        'external_event_id' => SecureRandom.uuid
+        'external_event_id' => SecureRandom.uuid,
+        'merchant_document_id' => 'doc-1', 'telnyx_profile_id' => 'signing',
+        'telnyx_verification_id' => 'sms-1', 'telnyx_response_code' => 'accepted'
       }
+    end
+
+    before do
+      allow(ControlPlaneClient).to receive(:verified_merchant_document).and_return(
+        { 'id' => 'doc-1', 'sms_verified_at' => Time.current.iso8601, 'sms_verified_phone_hash' => 'hash',
+          'sms_verification_reference' => 'sms-1', 'sms_verification_profile_id' => 'signing' }
+      )
     end
 
     def add_proof_event(event_type, data: proof_data)
@@ -79,6 +88,23 @@ RSpec.describe Submitters::SubmitValues do
       expect { described_class.validate_portal_sms_verification!(submitter) }.not_to raise_error
     end
 
+    it 'cannot combine the sent event from one challenge with another accepted challenge' do
+      submitter.update!(metadata: { 'merchant_id' => 'merchant_123', 'requires_sms_verification' => false })
+      add_proof_event('send_2fa_sms', data: proof_data.merge('telnyx_verification_id' => 'previous-challenge'))
+      add_proof_event('phone_verified')
+      add_proof_event('complete_verification')
+      expect { described_class.validate_portal_sms_verification!(submitter) }
+        .to raise_error(Submitters::SubmitValues::ValidationError)
+    end
+
+    it 'requires evidence from the same active Control Plane document' do
+      submitter.update!(metadata: { 'merchant_id' => 'merchant_123' })
+      described_class::PORTAL_SMS_VERIFICATION_EVENT_TYPES.each { |type| add_proof_event(type) }
+      allow(ControlPlaneClient).to receive(:verified_merchant_document).and_return(nil)
+      expect { described_class.validate_portal_sms_verification!(submitter) }
+        .to raise_error(Submitters::SubmitValues::ValidationError)
+    end
+
     it 'rejects proof events without provider references' do
       submitter.update!(
         metadata: {
@@ -95,7 +121,7 @@ RSpec.describe Submitters::SubmitValues do
     end
 
     it 'requires SMS proof for every current portal agreement stack' do
-      described_class::PORTAL_SMS_VERIFICATION_STACKS.each do |stack_key|
+      (PortalAgreementRelease::STACKS + ['retired_stack']).each do |stack_key|
         submitter.update!(
           metadata: {
             'merchant_id' => 'merchant_123',
@@ -111,7 +137,7 @@ RSpec.describe Submitters::SubmitValues do
   end
 
   describe '.portal_action_field?' do
-    it 'allows only signatures, initials, and explicitly authorized signer-completion fields' do
+    it 'allows only signatures and initials, even for old editable snapshots' do
       expect(described_class.portal_action_field?({ 'type' => 'signature' })).to be(true)
       expect(described_class.portal_action_field?({ 'type' => 'initials' })).to be(true)
       expect(
@@ -121,127 +147,27 @@ RSpec.describe Submitters::SubmitValues do
             'preferences' => { 'portal_signer_completion' => true }
           }
         )
-      ).to be(true)
+      ).to be(false)
       expect(described_class.portal_action_field?({ 'type' => 'text' })).to be(false)
     end
   end
 
-  describe '.validate_portal_completion_groups!' do
-    let(:group_preferences) do
-      {
-        'portal_signer_completion' => true,
-        'portal_signer_completion_group' => 'bank_account_type',
-        'portal_signer_completion_group_required' => true
-      }
-    end
-    let(:fields) do
-      [
-        {
-          'uuid' => 'personal',
-          'type' => 'checkbox',
-          'submitter_uuid' => 'merchant',
-          'readonly' => false,
-          'preferences' => group_preferences
-        },
-        {
-          'uuid' => 'business',
-          'type' => 'checkbox',
-          'submitter_uuid' => 'merchant',
-          'readonly' => false,
-          'preferences' => group_preferences
-        }
-      ]
-    end
-    let(:submission) { Struct.new(:template_fields).new(fields) }
+  describe '.validate_portal_snapshot!' do
+    it 'requires the portal to refresh a legacy editable snapshot' do
+      field = { 'uuid' => 'financial', 'submitter_uuid' => 'merchant', 'type' => 'text',
+                'preferences' => { 'portal_signer_completion' => true } }
+      submitter = Struct.new(:uuid, :submission).new('merchant', Struct.new(:template_fields).new([field]))
+      expect { described_class.validate_portal_snapshot!(submitter) }
+        .to raise_error(Submitters::SubmitValues::RequiredFieldError, 'financial')
 
-    it 'accepts exactly one selected choice' do
-      submitter = Struct.new(:uuid, :values, :submission).new(
-        'merchant',
-        { 'personal' => false, 'business' => true },
-        submission
-      )
-
-      expect { described_class.validate_portal_completion_groups!(submitter) }.not_to raise_error
-    end
-
-    it 'rejects unanswered and multiply selected choice groups' do
-      unanswered = Struct.new(:uuid, :values, :submission).new(
-        'merchant',
-        { 'personal' => false, 'business' => false },
-        submission
-      )
-      multiple = Struct.new(:uuid, :values, :submission).new(
-        'merchant',
-        { 'personal' => true, 'business' => true },
-        submission
-      )
-
-      expect { described_class.validate_portal_completion_groups!(unanswered) }
-        .to raise_error(Submitters::SubmitValues::RequiredFieldError, 'personal')
-      expect { described_class.validate_portal_completion_groups!(multiple) }
-        .to raise_error(Submitters::SubmitValues::RequiredFieldError, 'personal')
-    end
-
-    it 'requires every mirrored occurrence of the selected choice' do
-      mirrored_fields = [
-        fields.first.merge(
-          'uuid' => 'corporation-page-1',
-          'preferences' => group_preferences.merge(
-            'portal_signer_completion_group_choice' => 'corporation'
-          )
-        ),
-        fields.first.merge(
-          'uuid' => 'corporation-page-2',
-          'preferences' => group_preferences.merge(
-            'portal_signer_completion_group_choice' => 'corporation'
-          )
-        ),
-        fields.last.merge(
-          'uuid' => 'llc-page-1',
-          'preferences' => group_preferences.merge(
-            'portal_signer_completion_group_choice' => 'llc'
-          )
-        ),
-        fields.last.merge(
-          'uuid' => 'llc-page-2',
-          'preferences' => group_preferences.merge(
-            'portal_signer_completion_group_choice' => 'llc'
-          )
-        )
-      ]
-      mirrored_submission = Struct.new(:template_fields).new(mirrored_fields)
-      complete = Struct.new(:uuid, :values, :submission).new(
-        'merchant',
-        {
-          'corporation-page-1' => false,
-          'corporation-page-2' => false,
-          'llc-page-1' => true,
-          'llc-page-2' => true
-        },
-        mirrored_submission
-      )
-      incomplete = Struct.new(:uuid, :values, :submission).new(
-        'merchant',
-        {
-          'corporation-page-1' => false,
-          'corporation-page-2' => false,
-          'llc-page-1' => true,
-          'llc-page-2' => false
-        },
-        mirrored_submission
-      )
-
-      expect { described_class.validate_portal_completion_groups!(complete) }.not_to raise_error
-      expect { described_class.validate_portal_completion_groups!(incomplete) }
-        .to raise_error(Submitters::SubmitValues::RequiredFieldError, 'corporation-page-1')
+      field['readonly'] = true
+      expect { described_class.validate_portal_snapshot!(submitter) }.not_to raise_error
     end
   end
 
-  it 'synchronizes mirrored portal checkbox choices across the entire agreement' do
+  it 'excludes profile fields from embedded signing navigation' do
     source = Rails.root.join('app/javascript/submission_form/form.vue').read
-
-    expect(source).to match(
-      /this\.fields\s*\.filter\(\(item\) => item\.preferences\?\.portal_signer_completion_group === group\)/
-    )
+    expect(source).to include("const PORTAL_SIGNING_FIELD_TYPES = ['signature', 'initials']")
+    expect(source).not_to include('portal_signer_completion')
   end
 end

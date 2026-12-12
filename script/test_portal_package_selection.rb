@@ -1,8 +1,17 @@
-# Pure policy regression: no Rails, database or outgoing messages.
-require_relative '../app/services/merchant_portal_review_agreement_generator'
-Submitter = Struct.new(:metadata)
-%w[onyx_private_client default_payroc_tcg epi_cygma_advantage].each do |key|
-  raise "extra generation enabled for #{key}" unless MerchantPortalReviewAgreementGenerator.exact_portal_packet_submitter?(Submitter.new({'agreement_stack_key'=>key}))
+# frozen_string_literal: true
+
+require_relative '../app/services/portal_agreement_release'
+
+[1, 2, 94, 95, 128, 129, 130, 136, 4701].each do |template_id|
+  allowed = case template_id
+            when 94, 95 then [200]
+            when 2, 130 then [100]
+            else [0, 100]
+            end
+  [0, 100, 200].each do |position|
+    next if PortalAgreementRelease.valid_order?(template_id, position) == allowed.include?(position)
+
+    raise "Invalid stage for template #{template_id}"
+  end
 end
-raise 'legacy compatibility changed' if MerchantPortalReviewAgreementGenerator.exact_portal_packet_submitter?(Submitter.new({}))
-puts '4 package-selection policy checks passed'
+puts '27 package-selection policy checks passed'

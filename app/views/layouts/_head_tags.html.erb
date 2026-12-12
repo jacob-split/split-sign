@@ -1,4 +1,4 @@
-<script>
+<script nonce="<%= content_security_policy_nonce %>">
 (function(){
   var p = localStorage.getItem('split-theme-preference') || 'system';
   var t = p === 'dark' ? 'split-dark' : p === 'light' ? 'split' :

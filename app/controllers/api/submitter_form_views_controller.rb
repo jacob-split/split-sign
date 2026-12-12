@@ -7,6 +7,7 @@ module Api
 
     def create
       @submitter = Submitter.find_by!(slug: params[:submitter_slug])
+      return head :forbidden unless MerchantSigningProof.accessible?(@submitter)
 
       @submitter.opened_at = Time.current
       @submitter.save

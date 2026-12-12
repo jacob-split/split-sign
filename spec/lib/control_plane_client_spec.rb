@@ -23,8 +23,17 @@ RSpec.describe ControlPlaneClient do
       expect(described_class).to have_received(:patch).with(
         '/rest/v1/merchant_documents',
         hash_including(submission_id: 202, status: 'signed'),
-        { 'id' => 'eq.document-202' }
+        hash_including('id' => 'eq.document-202', 'signed_at' => 'is.null', 'archived_at' => 'is.null', 'submission_id' => 'eq.202')
       )
+    end
+
+    it 'does not reopen completed or archived submissions on a delayed event' do
+      allow(described_class).to receive(:get).and_return(
+        [{ 'id' => 'a', 'signed_at' => '2026-01-01' }], [{ 'id' => 'b', 'status' => 'archived' }]
+      )
+      expect(described_class).not_to receive(:patch)
+      expect(described_class).not_to receive(:post)
+      2.times { described_class.upsert_merchant_document(merchant_id: 'merchant-1', template_id: 1, submission_id: 7, status: 'sent') }
     end
 
     it 'inserts a repeat agreement when no matching submission or unsigned placeholder exists' do
@@ -40,6 +49,17 @@ RSpec.describe ControlPlaneClient do
         hash_including(merchant_id: 'merchant-1', template_id: 1, submission_id: 303)
       )
     end
+  end
+
+  it 'only restores pending invitations archived by the same template change' do
+    stamp = Time.utc(2026, 12, 12, 8, 5, 0, 123_456)
+    filters = { 'template_id' => 'eq.130', 'signed_at' => 'is.null', 'status' => 'not.in.(signed,archived,declined,expired)' }
+    expect(described_class).to receive(:patch).with('/rest/v1/merchant_documents',
+      hash_including(archived_at: '2026-12-12T08:05:00.123456Z'), filters.merge('archived_at' => 'is.null'))
+    described_class.archive_merchant_documents_for_template(130, archived_at: stamp)
+    expect(described_class).to receive(:patch).with('/rest/v1/merchant_documents',
+      hash_including(archived_at: nil), filters.merge('archived_at' => 'eq.2026-12-12T08:05:00.123456Z'))
+    described_class.unarchive_merchant_documents_for_template(130, archived_at: stamp)
   end
 
   describe '.find_merchant_for_document_context' do
@@ -60,6 +80,7 @@ RSpec.describe ControlPlaneClient do
       allow(http).to receive(:use_ssl=)
       allow(http).to receive(:open_timeout=)
       allow(http).to receive(:read_timeout=)
+      allow(http).to receive(:write_timeout=)
       allow(http).to receive(:request).and_raise(Net::ReadTimeout)
 
       expect do

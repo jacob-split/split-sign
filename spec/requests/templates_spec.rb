@@ -202,6 +202,22 @@ describe 'Templates API' do
   end
 
   describe 'DELETE /api/templates/:id' do
+    it 'restores only a matching archive and never restores an already active master' do
+      template = create(:template, account:, author:, folder:)
+      create(:submission, template:, created_by_user: author)
+      headers = { 'x-auth-token': author.access_token.token }
+      expect(ControlPlaneClient).to receive(:archive_merchant_documents_for_template).with(template.id, archived_at: anything)
+      delete("/api/templates/#{template.id}", headers:)
+      expect(response).to have_http_status(:ok)
+      previous = template.reload.archived_at
+      expect(ControlPlaneClient).to receive(:unarchive_merchant_documents_for_template)
+        .with(template.id, archived_at: previous).once
+      2.times do
+        put "/api/templates/#{template.id}", headers:, params: { archived: false }.to_json
+        expect(response).to have_http_status(:ok)
+      end
+    end
+
     it 'archives a template' do
       template = create(:template, account:,
                                    author:,

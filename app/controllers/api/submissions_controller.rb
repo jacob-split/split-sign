@@ -64,6 +64,22 @@ module Api
       params[:send_email] = true unless params.key?(:send_email)
       params[:send_sms] = false unless params.key?(:send_sms)
 
+      portal_fields = request.headers['X-Split-Portal-Fields'] == '1'
+      unless PortalAgreementRelease.allowed?(@template, params, portal_fields:)
+        return render json: { error: PortalAgreementRelease::MESSAGE }, status: :unprocessable_content
+      end
+
+      if portal_fields && [1, 2, 94, 95, 128, 129, 130, 136].include?(@template.id)
+        # A persisted copy for normalization and snapshot creation only. Never
+        # dirty the master, even if associations autosave during creation.
+        fields = Templates::PortalFields.call(
+          @template, disclosure_state: request.headers['X-Split-Disclosure-State'],
+                     daily_ach: request.headers['X-Split-Daily-ACH'] == '1'
+        )
+        attributes = @template.attributes_for_database.merge('fields' => fields.to_json)
+        @template = Template.instantiate(attributes)
+      end
+
       submissions = create_submissions(@template, params)
 
       MerchantPortalDocumentSync.sync_submissions(submissions, template: @template)
@@ -84,7 +100,7 @@ module Api
 
       render json: build_create_json(submissions)
     rescue Submitters::NormalizeValues::BaseError, Submissions::CreateFromSubmitters::BaseError,
-           DownloadUtils::UnableToDownload => e
+           DownloadUtils::UnableToDownload, Templates::PortalDisclosures::LayoutError => e
       Rollbar.warning(e) if defined?(Rollbar)
 
       render json: { error: e.message }, status: :unprocessable_content
@@ -96,6 +112,11 @@ module Api
 
       if params[:documents].blank?
         return render json: { error: 'documents are required' }, status: :unprocessable_content
+      end
+
+      if params[:template_ids].present? && current_account.templates.where(id: Array.wrap(params[:template_ids]))
+                                                .preload(folder: :parent_folder).any? { |item| PortalAgreementRelease.managed?(item) }
+        return render json: { error: PortalAgreementRelease::MESSAGE }, status: :unprocessable_content
       end
 
       if params[:submitters].blank?

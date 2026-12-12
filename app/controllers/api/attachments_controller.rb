@@ -9,6 +9,7 @@ module Api
 
     def create
       submitter = Submitter.find_by!(slug: params[:submitter_slug])
+      return head :forbidden unless MerchantSigningProof.accessible?(submitter)
 
       if params[:type].in?(%w[initials signature])
         image = Vips::Image.new_from_file(params[:file].path)

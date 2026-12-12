@@ -68,7 +68,7 @@ module ControlPlaneClient
                    'merchant_id' => "eq.#{merchant_id}",
                    'template_id' => "eq.#{template_id}",
                    'submission_id' => "eq.#{submission_id}",
-                   'select' => 'id',
+                   'select' => 'id,signed_at,status,archived_at,last_signature_event_at',
                    'limit' => '1'
                  })
                else
@@ -78,11 +78,13 @@ module ControlPlaneClient
     # Upgrade only an unsigned placeholder produced before Split Signature
     # returned a submission ID. A later agreement using the same template must
     # remain a separate historical document.
-    if existing.empty?
+    placeholder = existing.empty?
+    if placeholder
       existing = get('/rest/v1/merchant_documents', {
         'merchant_id' => "eq.#{merchant_id}",
         'template_id' => "eq.#{template_id}",
         'submission_id' => 'is.null',
+        'status' => 'not.in.(signed,archived)',
         'signed_at' => 'is.null',
         'archived_at' => 'is.null',
         'select' => 'id',
@@ -91,13 +93,27 @@ module ControlPlaneClient
       })
     end
 
-    body = attrs.compact.merge(updated_at: Time.current.iso8601)
-    body[:signed_at] = attrs[:signed_at] if attrs.key?(:signed_at)
-    body['signed_at'] = attrs['signed_at'] if attrs.key?('signed_at')
-
+    body = attrs.compact.symbolize_keys.merge(updated_at: Time.current.iso8601)
     if existing.any?
-      patch('/rest/v1/merchant_documents', body, { 'id' => "eq.#{existing.first['id']}" })
+      row = existing.first
+      return existing if row['archived_at'].present? || row['status'] == 'archived'
+      return existing if row['signed_at'].present? || row['status'] == 'signed'
+
+      filters = { 'id' => "eq.#{row['id']}", 'archived_at' => 'is.null', 'signed_at' => 'is.null' }
+      filters['submission_id'] = "eq.#{submission_id}" if submission_id.present? && !placeholder
+      filters['submission_id'] = 'is.null' if placeholder
+      stamp = body[:last_signature_event_at]
+      filters['or'] = "(last_signature_event_at.is.null,last_signature_event_at.lte.#{stamp})" if stamp && !body[:signed_at]
+      result = patch('/rest/v1/merchant_documents', body, filters)
+      return result if result.present?
+
+      # A newer lifecycle event may have committed while this job was queued.
+      get('/rest/v1/merchant_documents', {
+        'id' => "eq.#{row['id']}", 'merchant_id' => "eq.#{merchant_id}",
+        'submission_id' => "eq.#{submission_id}", 'select' => 'id,status,signed_at'
+      })
     else
+      body[:sort_order] ||= 100
       post('/rest/v1/merchant_documents', body)
     end
   end
@@ -118,18 +134,24 @@ module ControlPlaneClient
     })
   end
 
+  # Archiving a master cannot hide signed copies. Restoring it must not
+  # reopen an independently retired or superseded invitation.
   def archive_merchant_documents_for_template(template_id, archived_at: Time.current)
     patch('/rest/v1/merchant_documents', {
-      archived_at: archived_at&.iso8601,
+      archived_at: archived_at.utc.iso8601(6),
       updated_at: Time.current.iso8601
-    }, { 'template_id' => "eq.#{template_id}", 'archived_at' => 'is.null' })
+    }, pending_template_filter(template_id).merge('archived_at' => 'is.null'))
   end
 
-  def unarchive_merchant_documents_for_template(template_id)
+  def unarchive_merchant_documents_for_template(template_id, archived_at:)
     patch('/rest/v1/merchant_documents', {
       archived_at: nil,
       updated_at: Time.current.iso8601
-    }, { 'template_id' => "eq.#{template_id}" })
+    }, pending_template_filter(template_id).merge('archived_at' => "eq.#{archived_at.utc.iso8601(6)}"))
+  end
+
+  def pending_template_filter(template_id)
+    { 'template_id' => "eq.#{template_id}", 'signed_at' => 'is.null', 'status' => 'not.in.(signed,archived,declined,expired)' }
   end
 
   def upsert_template_field_mappings(template_id, data_paths, agent_only_fields = [], template_name: nil)
@@ -174,54 +196,33 @@ module ControlPlaneClient
     })
   end
 
-  def find_generated_docuseal_artifact(template_id)
-    rows = get('/rest/v1/merchant_sync_events', {
-      'select' => 'merchant_identity_id,supabase_merchant_id,payload,created_at,event_type',
-      'event_type' => 'eq.docuseal_artifacts_generated',
-      'order' => 'created_at.desc',
-      'limit' => '300'
+  def verified_merchant_document(merchant_id, submission_id)
+    rows = get('/rest/v1/merchant_documents', {
+      'merchant_id' => "eq.#{merchant_id}",
+      'submission_id' => "eq.#{submission_id}",
+      'archived_at' => 'is.null',
+      'declined_at' => 'is.null',
+      'expired_at' => 'is.null',
+      'status' => 'not.in.(archived,declined,expired)',
+      'sms_verification_provider' => 'eq.telnyx_verify',
+      'sms_verified_at' => 'not.is.null',
+      'select' => 'id,sms_verified_at,sms_verified_phone_hash,sms_verification_reference,sms_verification_profile_id',
+      'limit' => '2'
     })
-
-    rows.each do |row|
-      payload = row['payload'] || {}
-      artifacts = payload['docuseal_artifacts'] || []
-      artifacts.each_with_index do |artifact, index|
-        next unless artifact['template_id'].to_s == template_id.to_s
-
-        return {
-          merchant_id: row['supabase_merchant_id'] || payload['supabase_merchant_id'],
-          merchant_identity_id: row['merchant_identity_id'] || payload['merchant_identity_id'],
-          attio_company_id: payload['attio_company_id'],
-          attio_person_id: payload['attio_person_id'],
-          template_name: artifact['master_template'] || payload['docuseal_template_name'],
-          sort_order: index,
-          artifact: artifact
-        }.compact
-      end
-    end
-
-    nil
+    rows.first if rows.one?
   end
 
-  def find_merchant_for_document_context(email: nil, name: nil)
-    if email.present?
+  def find_merchant_for_document_context(email: nil)
+    if email.present? && email.match?(/\A[^(),:"\\\s@]+@[^(),:"\\\s@]+\z/)
       rows = get('/rest/v1/merchants', {
         'or' => "(email.eq.#{email},business_email.eq.#{email})",
-        'select' => 'id,business_name,dba_name,email,business_email',
+        'select' => 'id,agreement_stack_key',
+        'portal_ownership_status' => 'eq.owned',
+        'user_id' => 'not.is.null',
         'limit' => '2'
       })
       return rows.first if rows.one?
       return nil if rows.many?
-    end
-
-    if name.present?
-      pattern = "%#{name.gsub('%', '\\%').gsub('_', '\\_')}%"
-      rows = get('/rest/v1/merchants', {
-        'or' => "(business_name.ilike.#{pattern},dba_name.ilike.#{pattern})",
-        'select' => 'id,business_name,dba_name,email,business_email',
-        'limit' => '2'
-      })
-      return rows.first if rows.one?
     end
 
     nil
@@ -277,8 +278,9 @@ module ControlPlaneClient
   def execute(uri, request)
     http = Net::HTTP.new(uri.host, uri.port)
     http.use_ssl = uri.scheme == 'https'
-    http.open_timeout = 10
-    http.read_timeout = 15
+    http.open_timeout = 3
+    http.read_timeout = 8
+    http.write_timeout = 8
 
     response = http.request(request)
 
@@ -287,10 +289,10 @@ module ControlPlaneClient
     end
 
     body = decode_body(response)
-    JSON.parse(body)
+    body.blank? ? [] : JSON.parse(body)
   rescue JSON::ParserError
-    []
-  rescue Net::OpenTimeout, Net::ReadTimeout, SocketError,
+    raise Error, "Invalid Control Plane response"
+  rescue Net::OpenTimeout, Net::ReadTimeout, Net::WriteTimeout, SocketError,
          Errno::ECONNREFUSED, Errno::ECONNRESET,
          Errno::EHOSTUNREACH, Errno::ENETUNREACH => e
     raise Error, "Split control plane request failed: #{e.class}"

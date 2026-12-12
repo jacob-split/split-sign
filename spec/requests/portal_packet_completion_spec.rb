@@ -9,8 +9,11 @@ describe 'Portal packet generation and signing' do
   let(:merchant_id) { SecureRandom.uuid }
 
   before do
-    allow(ControlPlaneClient).to receive(:find_generated_docuseal_artifact).and_return(nil)
-    allow(ControlPlaneClient).to receive(:upsert_merchant_document).and_return([{ 'id' => SecureRandom.uuid }])
+    allow(ControlPlaneClient).to receive(:upsert_merchant_document).and_return([{ 'id' => 'fixture-document' }])
+    allow(ControlPlaneClient).to receive(:verified_merchant_document).and_return(
+      { 'id' => 'fixture-document', 'sms_verified_at' => Time.current.iso8601, 'sms_verified_phone_hash' => 'hash',
+        'sms_verification_reference' => 'isolated-provider-proof', 'sms_verification_profile_id' => 'profile' }
+    )
     create(:encrypted_config, key: EncryptedConfig::ESIGN_CERTS_KEY,
                               value: GenerateCertificate.call.transform_values(&:to_pem))
   end
@@ -32,15 +35,33 @@ describe 'Portal packet generation and signing' do
       persisted = signer.submission.template_fields.find { |item| item['uuid'] == field['uuid'] }
       expect(persisted.values_at('default_value', 'readonly')).to eq(['Portal Business LLC', true])
       expect(signer.sent_at).to be_nil
+      get "/s/#{signer.slug}"
+      expect(response).to have_http_status(:forbidden)
+      expect(response.body).not_to include('Portal Business LLC')
+      expect(response.headers['Cache-Control']).to include('no-store')
+      get "/s/#{signer.slug}/values", params: { field_uuid: field['uuid'] }
+      expect(response).to have_http_status(:forbidden)
+      get "/s/#{signer.slug}/download"
+      expect(response).to have_http_status(:forbidden)
+      post '/api/attachments', params: { submitter_slug: signer.slug, type: 'signature' }
+      expect(response).to have_http_status(:forbidden)
+      put "/s/#{signer.slug}", params: { completed: 'true', portal_signing_flow: 'true' }
+      expect(response).to have_http_status(:forbidden)
+      expect(signer.reload.completed_at).to be_nil
       put "/api/submitters/#{signer.id}", headers:, params: { completed: true }.to_json
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(signer.reload.completed_at).to be_nil
+
+      put "/api/submitters/#{signer.id}", headers:, params: { metadata: { merchant_id: '' }, completed: true }.to_json
+      expect(response).to have_http_status(:unprocessable_content)
       expect(signer.reload.completed_at).to be_nil
 
       %w[send_2fa_sms phone_verified complete_verification].each do |event_type|
         post "/api/submissions/#{signer.submission_id}/audit_events", headers:, params: {
           event_type:, data: { provider: 'telnyx_verify', channel: 'sms',
                               external_event_id: "fixture:#{signer.id}:#{event_type}",
-                              telnyx_verification_id: 'isolated-provider-proof' }
+                              merchant_document_id: 'fixture-document', telnyx_profile_id: 'profile',
+                              telnyx_response_code: 'accepted', telnyx_verification_id: 'isolated-provider-proof' }
         }.to_json
         expect(response).to have_http_status(:ok)
       end

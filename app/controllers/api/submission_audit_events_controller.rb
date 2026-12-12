@@ -3,6 +3,7 @@
 module Api
   class SubmissionAuditEventsController < ApiBaseController
     ALLOWED_EVENT_TYPES = %w[send_2fa_sms phone_verified complete_verification].freeze
+    PROOF_KEYS = %w[merchant_document_id provider channel telnyx_profile_id telnyx_verification_id].freeze
     DATA_KEYS = %w[
       channel
       external_event_id
@@ -29,16 +30,25 @@ module Api
       return render json: { error: 'Submitter not found' }, status: :not_found if submitter.blank?
 
       data = audit_event_data
-      update_submitter_phone(submitter, data['phone'])
+      unless data['provider'] == 'telnyx_verify' && data['channel'] == 'sms' &&
+             data['external_event_id'].present? && data['merchant_document_id'].present? &&
+             data['telnyx_profile_id'].present? && data['telnyx_verification_id'].present? &&
+             (event_type == 'send_2fa_sms' || data['telnyx_response_code'] == 'accepted')
+        return render json: { error: 'Incomplete SMS verification evidence' }, status: :unprocessable_content
+      end
 
-      event = find_existing_event(event_type, data) ||
-              @submission.submission_events.create!(
-                submitter:,
-                event_type:,
-                data:,
-                event_timestamp: event_timestamp
-              )
-      purge_generated_audit_files
+      created = false
+      event = @submission.with_lock do
+        find_existing_event(submitter, event_type, data) || begin
+          created = true
+          @submission.submission_events.create!(submitter:, event_type:, data:, event_timestamp: event_timestamp)
+        end
+      end
+      if !created && event.data.slice(*PROOF_KEYS) != data.slice(*PROOF_KEYS)
+        return render json: { error: 'SMS receipt belongs to different evidence' }, status: :conflict
+      end
+
+      purge_generated_audit_files if created
 
       render json: {
         id: event.id,
@@ -55,7 +65,7 @@ module Api
       if params[:submitter_id].present?
         @submission.submitters.find_by(id: params[:submitter_id])
       else
-        @submission.submitters.order(:id).first
+        MerchantPortalDocumentSync.merchant_submitter_for(@submission)
       end
     end
 
@@ -80,13 +90,6 @@ module Api
       Time.current
     end
 
-    def update_submitter_phone(submitter, phone)
-      return if phone.blank?
-      return if submitter.phone == phone
-
-      submitter.update!(phone:)
-    end
-
     def purge_generated_audit_files
       @submission.audit_trail_attachment&.purge
       @submission.combined_document_attachment&.purge
@@ -99,11 +102,11 @@ module Api
       LockEvent.where(key: keys).delete_all
     end
 
-    def find_existing_event(event_type, data)
+    def find_existing_event(submitter, event_type, data)
       external_event_id = data['external_event_id']
       return if external_event_id.blank?
 
-      @submission.submission_events.where(event_type:).find do |event|
+      submitter.submission_events.where(event_type:).find do |event|
         event.data['external_event_id'] == external_event_id
       end
     end

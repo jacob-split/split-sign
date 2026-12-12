@@ -38,8 +38,8 @@ check.call(terms['initial_periodic_amount'] == 'Variable', 'Approved periodic am
   rejected.call(valid.merge(key => value))
 end
 source = File.read(File.join(__dir__, 'generate_merchant_funding_agreement.rb'))
-check.call(source.index('FundingDealTerms.parse!') < source.index('Template.active'), 'Input validation occurs after model access')
-check.call(source.index('combined.submissions.exists?') < source.index('Templates::Clone.call'), 'Issued packet protection occurs after a write')
+check.call(source.include?('FundingDealTerms.parse!'), 'Funding preflight is absent')
+check.call(!source.match?(/Template\.|Submissions\.|ControlPlaneClient|MerchantPortalDocumentSync/), 'Preflight can issue an unapproved packet')
 check.call(!source.include?("config.fetch('agreement_date',"), 'Agreement date still defaults')
 check.call(!source.include?("config.fetch('origination_fee',"), 'Origination fee still defaults')
 check.call(!source.include?("'priorbalance' => '0.00'"), 'Prior balance still defaults')

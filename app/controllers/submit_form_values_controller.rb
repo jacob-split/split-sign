@@ -6,6 +6,7 @@ class SubmitFormValuesController < ApplicationController
 
   def index
     submitter = Submitter.find_by!(slug: params[:submit_form_slug])
+    return head :forbidden unless MerchantSigningProof.accessible?(submitter)
 
     return render json: {} if submitter.completed_at? || submitter.declined_at?
     return render json: {} if submitter.submission.template&.archived_at? ||

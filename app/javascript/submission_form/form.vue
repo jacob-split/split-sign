@@ -13,8 +13,9 @@
     :scroll-padding="scrollPadding"
     @focus-step="[saveStep(), currentField?.type !== 'checkbox' ? isFormVisible = true : '', goToStep($event, false, true)]"
   />
+  <!-- The server already prints fixed values, dates and masked identifiers. -->
   <FieldAreas
-    :steps="readonlyFields.map((e) => [e])"
+    :steps="(portalSigningFlow ? readonlyConditionalFields : readonlyFields).map((e) => [e])"
     :values="readonlyFieldValues"
     :submitter="submitter"
     :attachments-index="attachmentsIndex"
@@ -121,7 +122,7 @@
         method="post"
         class="mx-auto steps-form"
         :style="{ maxWidth: isBreakpointMd ? '582px' : '' }"
-        @submit.prevent="submitStep"
+        @submit.prevent="!portalActions && submitStep($event)"
       >
         <input
           type="hidden"
@@ -143,7 +144,15 @@
           v-if="currentField"
           class="md:mt-4"
         >
-          <div v-if="['cells', 'text'].includes(currentField.type)">
+          <PortalApproval
+            v-if="portalActions"
+            :actions="portalActions"
+            :submitter="submitter"
+            :complete="completePortalAgreement"
+            @busy="isSubmitting = $event"
+            @review="individualReview = true"
+          />
+          <div v-else-if="['cells', 'text'].includes(currentField.type)">
             <TextStep
               :key="currentField.uuid"
               v-model="values[currentField.uuid]"
@@ -499,7 +508,7 @@
           />
         </div>
         <div
-          v-if="currentField && ((currentField.type !== 'payment' && currentField.type !== 'verification' && currentField.type !== 'kba') || submittedValues[currentField.uuid])"
+          v-if="!portalActions && currentField && ((currentField.type !== 'payment' && currentField.type !== 'verification' && currentField.type !== 'kba') || submittedValues[currentField.uuid])"
           :class="currentField.type === 'signature' ? 'mt-2' : 'mt-4 md:mt-6'"
         >
           <button
@@ -555,7 +564,7 @@
         :submitter-slug="submitterSlug"
       />
       <div
-        v-if="stepFields.length < 80"
+        v-if="!portalActions && stepFields.length < 80"
         class="flex justify-center mt-3 sm:mt-4 mb-0 sm:mb-1 select-none"
       >
         <div class="flex items-center flex-wrap steps-progress">
@@ -574,7 +583,7 @@
         </div>
       </div>
       <div
-        v-else
+        v-else-if="!portalActions"
         class="mt-5"
       />
     </div>
@@ -586,6 +595,7 @@ import FieldAreas from './areas'
 import FormulaFieldAreas from './formula_areas'
 import ImageStep from './image_step'
 import SignatureStep from './signature_step'
+import PortalApproval from './portal_approval'
 import InitialsStep from './initials_step'
 import AttachmentStep from './attachment_step'
 import MultiSelectStep from './multi_select_step'
@@ -640,10 +650,7 @@ const isEmpty = (obj) => {
 }
 
 const PORTAL_SIGNING_FIELD_TYPES = ['signature', 'initials']
-const isPortalSigningActionField = (field) => (
-  PORTAL_SIGNING_FIELD_TYPES.includes(field.type) ||
-  field.preferences?.portal_signer_completion === true
-)
+const isPortalSigningActionField = (field) => PORTAL_SIGNING_FIELD_TYPES.includes(field.type)
 
 export default {
   name: 'SubmissionForm',
@@ -651,6 +658,7 @@ export default {
     FieldAreas,
     ImageStep,
     SignatureStep,
+    PortalApproval,
     AppearsOn,
     IconWritingSign,
     AttachmentStep,
@@ -929,6 +937,7 @@ export default {
       phoneVerifiedValues: {},
       orientation: screen?.orientation?.type,
       isSubmitting: false,
+      individualReview: false,
       isSubmittingComplete: false,
       submittedValues: {},
       recalculateButtonDisabledKey: ''
@@ -977,6 +986,17 @@ export default {
           return f.required && isEmpty(this.values[f.uuid])
         })
       })
+    },
+    portalActions () {
+      if (!this.portalSigningFlow || this.individualReview || this.currentStep !== 0 || this.dryRun ||
+        !this.submitter?.name?.trim() || this.inviteSubmitters.length || this.optionalInviteSubmitters.length) return null
+
+      const actions = this.stepFields.flat()
+      if (!actions.length || !actions.some(f => f.type === 'signature')) return null
+      if (actions.some(f => !isPortalSigningActionField(f) || !f.required || f.readonly ||
+        f.preferences?.format !== 'typed' || f.conditions?.length || !isEmpty(this.values[f.uuid]))) return null
+
+      return actions
     },
     submitButtonText () {
       if (this.alwaysMinimize) {
@@ -1048,7 +1068,6 @@ export default {
     isButtonDisabled () {
       if (this.recalculateButtonDisabledKey) {
         return this.isSubmitting ||
-        (this.portalSigningFlow && !this.portalCompletionGroupsValid(this.currentStepFields)) ||
         (this.currentField?.required && ['image', 'file', 'multiple'].includes(this.currentField.type) && !this.values[this.currentField.uuid]?.length) ||
         (this.currentField?.required && this.currentField.type === 'signature' && !this.values[this.currentField.uuid]?.length && this.$refs.currentStep && !this.$refs.currentStep.isSignatureStarted) ||
         (this.currentField?.required && this.currentField.type === 'initials' && !this.values[this.currentField.uuid]?.length && this.$refs.currentStep && !this.$refs.currentStep.isInitialsStarted)
@@ -1272,52 +1291,8 @@ export default {
     t (key) {
       return this.i18n[key] || i18n[this.language?.toLowerCase()]?.[key] || i18n[this.browserLanguage]?.[key] || i18n.en[key] || key
     },
-    portalCompletionGroupsValid (fields) {
-      const groups = fields.reduce((acc, field) => {
-        const group = field.preferences?.portal_signer_completion_group
-
-        if (group && field.preferences?.portal_signer_completion_group_required === true) {
-          acc[group] ||= []
-          acc[group].push(field)
-        }
-
-        return acc
-      }, {})
-
-      return Object.values(groups).every((groupFields) => {
-        const choices = groupFields.reduce((acc, field) => {
-          const choice = field.preferences?.portal_signer_completion_group_choice || field.uuid
-
-          acc[choice] ||= []
-          acc[choice].push(field)
-
-          return acc
-        }, {})
-        const selectedChoices = Object.values(choices).filter((choiceFields) => {
-          return choiceFields.some((field) => !!this.values[field.uuid])
-        })
-
-        return selectedChoices.length === 1 &&
-          selectedChoices[0].every((field) => !!this.values[field.uuid])
-      })
-    },
     setCheckboxValue (field) {
-      const group = field.preferences?.portal_signer_completion_group
-      const groupRequired = field.preferences?.portal_signer_completion_group_required === true
-
-      if (group && groupRequired) {
-        const selectedChoice = field.preferences?.portal_signer_completion_group_choice || field.uuid
-
-        this.fields
-          .filter((item) => item.preferences?.portal_signer_completion_group === group)
-          .forEach((item) => {
-            const itemChoice = item.preferences?.portal_signer_completion_group_choice || item.uuid
-
-            this.values[item.uuid] = itemChoice === selectedChoice
-          })
-      } else {
-        this.values[field.uuid] = !this.values[field.uuid]
-      }
+      if (!this.portalSigningFlow) this.values[field.uuid] = !this.values[field.uuid]
     },
     onOrientationChange (event) {
       this.orientation = event.target.type
@@ -1615,7 +1590,24 @@ export default {
     scrollIntoArea (area) {
       return this.$refs.areas.scrollIntoArea(area)
     },
+    async completePortalAgreement (actions, marks) {
+      // Commit all marks in the same validated request. Changing the selected
+      // fields during an upload cancels the approval rather than adding marks.
+      if (!this.portalActions || actions.length !== this.portalActions.length ||
+        actions.some((field, index) => field !== this.portalActions[index] || !marks[field.type])) {
+        throw new Error('Agreement changed')
+      }
+
+      const data = new FormData(this.$refs.form)
+      actions.forEach(field => data.set(`values[${field.uuid}]`, marks[field.type]))
+      data.set('completed', 'true')
+      data.set('timezone', Intl.DateTimeFormat().resolvedOptions().timeZone)
+      const response = await this.saveStep(data)
+      if (response.status !== 200 || response.redirected) throw new Error('Approval not confirmed')
+      await this.performComplete(response)
+    },
     async submitStep (e) {
+      if (this.portalActions || this.isSubmitting) return
       this.isSubmitting = true
 
       const forceComplete = e?.submitter?.getAttribute('name') === 'completed'
@@ -1662,7 +1654,7 @@ export default {
         }
 
         await saveStepRequest.then(async (response) => {
-          if (response.status === 422 || response.status === 500) {
+          if (response.status >= 400 || response.redirected) {
             let data = {}
 
             try {

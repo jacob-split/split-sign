@@ -13,12 +13,21 @@ python3 script/export_hq_api.py --check
 ruby script/test_hq_api.rb
 ```
 
+For the [Portal flow](split-sign-continuity.md), the authorized service supplies
+`X-Split-Portal-Fields: 1` for catalog reads, template reads and submission
+creation. The template and its submission must use the same applicable
+`X-Split-Disclosure-State` and `X-Split-Daily-ACH` options. Those flags select
+fields only. The Portal release record, active occurrence and separate SMS
+proof still control access. A duplicate audit event with different evidence
+returns a conflict. Reconcile the original before any follow-up.
+
 Review API route/controller changes before exporting. All 22 documented API
 operations and 14 existing routed extensions are represented. Unknown
 extension-body fields remain explicitly validated by the original Rails
 handler. No synthetic signing or provider-verification evidence is valid.
 
-The HQ discovery overlay deployer accepts a clean full reviewed revision:
+The following deployer applies to discovery-only releases. Use the full
+application release for changes to controllers, jobs, templates or browser assets.
 
 ```sh
 python3 script/deploy_hq_api.py --revision FULL_SHA

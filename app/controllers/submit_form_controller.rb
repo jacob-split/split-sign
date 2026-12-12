@@ -10,6 +10,7 @@ class SubmitFormController < ApplicationController
 
   before_action :load_submitter, only: %i[show update completed]
   before_action :maybe_render_locked_page, only: :show
+  before_action :require_portal_proof, only: %i[show update completed]
   before_action :maybe_require_link_2fa, only: %i[show update]
 
   CONFIG_KEYS = [].freeze
@@ -91,6 +92,18 @@ class SubmitFormController < ApplicationController
   def success; end
 
   private
+
+  def require_portal_proof
+    return unless MerchantSigningProof.required?(@submitter)
+
+    response.headers['Cache-Control'] = 'private, no-store'
+    return if @submitter.completed_at? || MerchantSigningProof.valid?(@submitter)
+
+    message = 'Open this agreement from the merchant portal and verify your phone to continue.'
+    return render json: { error: message }, status: :forbidden if action_name == 'update'
+
+    render plain: message, status: :forbidden
+  end
 
   def trusted_embedded_signing_request?
     api_submitter_signing_link? || trusted_portal_signing_origin? || portal_submitter_signing_request?

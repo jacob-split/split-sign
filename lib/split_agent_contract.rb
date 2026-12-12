@@ -3,7 +3,7 @@
 module SplitAgentContract
   module_function
 
-  VERSION = '2026-10-16'
+  VERSION = '2026-12-12'
 
   def contract
     {
@@ -48,28 +48,28 @@ module SplitAgentContract
         id: 'portal_document_sync',
         title: 'Portal document sync',
         status: 'ready',
-        description: 'Split Signature writes submission state back to Supabase merchant_documents.',
+        description: 'Split Signature writes each submission to merchant_documents in the jOS Control Plane.',
         proof: ['MerchantPortalDocumentSync', 'ControlPlaneClient.upsert_merchant_document']
       },
       {
         id: 'signed_document_writeback',
         title: 'Signed document writeback',
         status: 'ready',
-        description: 'Completed submitters update signed_at/status and can mark merchants complete.',
-        proof: ['ProcessMerchantSigningJob', 'merchant_documents.signed_at']
+        description: 'Signature records completion for each document. Portal checks the selected packet, profile and SMS proof before completing onboarding.',
+        proof: ['MerchantPortalDocumentSync', 'merchant_documents.signed_at']
       },
       {
-        id: 'review_agreement_generation',
-        title: 'Review agreement generation',
+        id: 'portal_sms_proof',
+        title: 'Merchant SMS verification',
         status: 'ready',
-        description: 'Portal onboarding can generate merchant-specific review agreement clones.',
-        proof: ['MerchantPortalReviewAgreementGenerator', 'SPLIT_REVIEW_AGREEMENT_TEMPLATE_IDS']
+        description: 'Each merchant signing requires the same accepted SMS challenge in the document and submitter audit.',
+        proof: ['MerchantSigningProof', 'ControlPlaneClient.verified_merchant_document']
       },
       {
         id: 'template_field_mapping',
         title: 'Template field mapping',
         status: 'ready',
-        description: 'Template field mappings are read from and written to Supabase for repeatable prefill.',
+        description: 'Template field mappings are read from and written to the Control Plane for repeatable prefill.',
         proof: ['MerchantFieldMapper', 'template_field_mappings']
       }
     ]
@@ -106,14 +106,6 @@ module SplitAgentContract
         callable: false,
         requiresAuth: false,
         proof: ['GET /api/agent/capabilities']
-      },
-      {
-        id: 'generate_review_agreements',
-        title: 'Generate merchant review agreements',
-        risk: 'live_world',
-        callable: false,
-        requiresAuth: true,
-        proof: ['must run through authenticated Rails/Split workflow', 'writes submissions and merchant_documents']
       },
       {
         id: 'resync_submission_to_portal',

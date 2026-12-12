@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Restore the legacy Split funding masters used by portal automation.
+"""Historical recovery of funding masters from original PDFs.
 
 This script is intentionally host-side.  It seeds the historical template IDs
 94 (Payroc Letter of Direction) and 95 (FRPA), attaches clean source PDFs, and
-recreates the semantic fields consumed by MerchantPortalReviewAgreementGenerator.
+recreates the historical field set. Any resulting attachment requires a fresh
+layout review in Split Signature and a matching portal catalog before release.
 
 Run on the Split Signature host, where the DocuSeal container and API token are
 available.  Existing populated masters are left untouched unless --force is

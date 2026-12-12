@@ -420,9 +420,9 @@ export default {
       }
 
       return {
-        'text-center': this.field.preferences.align === 'center',
-        'text-left': this.field.preferences.align === 'left',
-        'text-right': this.field.preferences.align === 'right',
+        'text-center': (this.area.portal_align || this.field.preferences.align) === 'center',
+        'text-left': (this.area.portal_align || this.field.preferences.align) === 'left',
+        'text-right': (this.area.portal_align || this.field.preferences.align) === 'right',
         'items-center': !this.field.preferences.valign || this.field.preferences.valign === 'center',
         'items-start': this.field.preferences.valign === 'top',
         'items-end': this.field.preferences.valign === 'bottom'
@@ -545,10 +545,10 @@ export default {
       return { fontSize, lineHeight: `calc(${fontSize} * ${this.lineHeight})` }
     },
     fontSizePx () {
-      return parseInt(this.field?.preferences?.font_size || 11) * this.fontScale
+      return parseFloat(this.area?.portal_font_size || this.field?.preferences?.font_size || 11) * this.fontScale
     },
     lineHeight () {
-      return 1.3
+      return this.area?.portal_multiline ? 1.23 : 1.3
     },
     fontScale () {
       return 1000 / 612.0

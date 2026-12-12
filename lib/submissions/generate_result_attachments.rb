@@ -240,7 +240,9 @@ module Submissions
           width = page.box.width
           height = page.box.height
 
-          preferences_font_size = field.dig('preferences', 'font_size').then { |num| num.presence&.to_i }
+          preferences_font_size = field.dig('preferences', 'font_size').then do |num|
+            field.dig('preferences', 'portal_layout') ? (area['portal_font_size'] || num).presence&.to_f : num.presence&.to_i
+          end
 
           font_size   = preferences_font_size
           font_size ||= (([page.box.width, page.box.height].min / A4_SIZE[0].to_f) * FONT_SIZE).to_i
@@ -264,7 +266,8 @@ module Submissions
           value = field['default_value'] if field['type'] == 'heading'
           value = field['default_value'] if field['type'] == 'strikethrough' && value.nil? && field['conditions'].blank?
 
-          text_align = field.dig('preferences', 'align').to_s.to_sym.presence ||
+          portal_align = field.dig('preferences', 'portal_layout') && area['portal_align']
+          text_align = (portal_align || field.dig('preferences', 'align')).to_s.to_sym.presence ||
                        (value.to_s.match?(RTL_REGEXP) ? :right : :left)
 
           text_valign = (field.dig('preferences', 'valign').to_s.presence || 'center').to_sym
@@ -650,7 +653,8 @@ module Submissions
             end
 
             text_params = { font:, fill_color:, font_size: }
-            text_params[:line_height] = text_params[:font_size] * (FONTS_LINE_HEIGHT[font_name] || 1)
+            line_height = area['portal_multiline'] ? Templates::PortalLayout::WRAP_LINE_HEIGHT : FONTS_LINE_HEIGHT[font_name]
+            text_params[:line_height] = text_params[:font_size] * (line_height || 1)
 
             text = HexaPDF::Layout::TextFragment.create(value.tr("\u00A0", ' '), **text_params)
 

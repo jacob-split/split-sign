@@ -13,8 +13,9 @@
   function clean(value, max = 2400) {
     let text = String(value ?? '');
     text = text.replace(/https?:\/\/[^\s?#]+[?#][^\s]+/gi, (url) => url.split(/[?#]/)[0]);
+    text = text.replace(/\/(s|p|e|disk|file|preview|submitters)\/[^\s?#"']+/gi, '/$1/redacted');
     text = text.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '<email>');
-    text = text.replace(/\+?1?[\s().-]*\d{3}[\s().-]*\d{3}[\s.-]*\d{4}/g, '<phone>');
+    text = text.replace(/(?:\+?1[\s.-]*)?\(?\d{3}[\s().-]*\d{3}[\s.-]*\d{4}/g, '<phone>');
     text = text.replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/gi, '<id>');
     text = text.replace(/\b(?:eyJ[A-Za-z0-9_-]{20,}|(?:sk|pk|gh[opsu]|xox[baprs]|tskey)[-_][A-Za-z0-9_-]{16,})\b/g, '<credential>');
     text = text.replace(/\s+/g, ' ').trim();
@@ -52,7 +53,7 @@
         kind,
         message: safeMessage,
         stack: clean(extra.stack || '', 8000),
-        url: `${location.origin}${location.pathname}`,
+        url: clean(`${location.origin}${location.pathname}`),
         filename: clean(extra.filename || '', 1000),
         line: Number(extra.line || 0) || 0,
         column: Number(extra.column || 0) || 0,

@@ -9,6 +9,7 @@ class SubmitFormDrawSignatureController < ApplicationController
 
   def show
     @submitter = Submitter.find_by!(slug: params[:slug])
+    return head :forbidden unless MerchantSigningProof.accessible?(@submitter)
 
     return redirect_to submit_form_completed_path(@submitter.slug) if @submitter.completed_at?
 

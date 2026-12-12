@@ -159,6 +159,8 @@ module Submissions
         process_fields_param(submitter_attrs[:fields], template_fields, submitter_uuid)
       end
 
+      Templates::PortalLayout.fit!(template_fields) if template_fields.any? { |f| f.dig('preferences', 'portal_layout') }
+
       if template_fields != (submission.template_fields || submission.template.fields) || new_fields.present? ||
          submitters_attrs.any? { |e| e[:completed].present? } || !with_template || submission.variables.present?
         submission.template_fields = new_fields ? new_fields + template_fields : template_fields

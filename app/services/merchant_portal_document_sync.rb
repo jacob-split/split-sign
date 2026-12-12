@@ -9,17 +9,13 @@ module MerchantPortalDocumentSync
     submissions = Array.wrap(submissions)
     base_context = build_context(template, merchant_id:, template_name:)
 
-    documents = submissions.filter_map do |submission|
+    submissions.filter_map do |submission|
       submitter = merchant_submitter_for(submission)
-      context = context_for_submitter(base_context, template, submitter)
+      context = context_for_submitter(base_context, submitter)
       next unless context&.dig(:merchant_id).present?
 
       sync_submission(submission, template, context, submitter)
     end
-
-    maybe_generate_review_agreements(submissions)
-
-    documents
   end
 
   def sync_submitter(submitter)
@@ -27,7 +23,9 @@ module MerchantPortalDocumentSync
     template = submission.template
     return unless template
 
-    context = context_for_submitter(build_context(template), template, submitter)
+    return unless merchant_submitter_for(submission)&.id == submitter.id
+
+    context = context_for_submitter(build_context(template), submitter)
     return unless context&.dig(:merchant_id).present?
 
     sync_submission(submission, template, context, submitter)
@@ -37,63 +35,49 @@ module MerchantPortalDocumentSync
     submitter.preferences['portal_signing_url'].presence
   end
 
-  def maybe_generate_review_agreements(submissions)
-    submission_ids = Array.wrap(submissions).filter_map(&:id)
-    return if submission_ids.empty?
-
-    GenerateMerchantPortalReviewAgreementsJob.perform_async('submission_ids' => submission_ids)
-  rescue StandardError => e
-    Rails.logger.warn("[MerchantPortalDocumentSync] review agreement enqueue failed: #{e.class}: #{e.message}")
-  end
-
   def archive_submission(submission, archived_at: Time.current)
     ControlPlaneClient.archive_merchant_document(submission.id, archived_at:)
   end
 
   def archive_template(template, archived_at: Time.current)
+    return unless template.submissions.exists?
+
     ControlPlaneClient.archive_merchant_documents_for_template(template.id, archived_at:)
   end
 
   def unarchive_template(template)
-    ControlPlaneClient.unarchive_merchant_documents_for_template(template.id)
+    prior = template.archived_at_before_last_save
+    return unless prior && template.submissions.exists?
+
+    ControlPlaneClient.unarchive_merchant_documents_for_template(template.id, archived_at: prior)
   end
 
   def build_context(template, merchant_id: nil, template_name: nil)
-    generated_context = ControlPlaneClient.find_generated_docuseal_artifact(template.id) || {}
-    {
-      merchant_id: merchant_id.presence || generated_context[:merchant_id],
-      merchant_identity_id: generated_context[:merchant_identity_id],
-      attio_company_id: generated_context[:attio_company_id],
-      attio_person_id: generated_context[:attio_person_id],
-      template_name: template_name.presence || generated_context[:template_name].presence || template.name,
-      sort_order: generated_context[:sort_order],
-      artifact: generated_context[:artifact]
-    }.compact
+    { merchant_id: merchant_id.presence, template_name: template_name.presence || template.name }.compact
   end
 
-  def context_for_submitter(context, template, submitter)
-    return context if submitter.blank?
+  def context_for_submitter(context, submitter)
+    return if submitter.blank?
 
-    context = context.merge(context_from_submitter_metadata(submitter))
-    return context if context[:merchant_id].present?
-
-    merchant = ControlPlaneClient.find_merchant_for_document_context(
-      email: submitter.email,
-      name: merchant_name_from_template(template.name)
-    )
-    return context unless merchant
-
-    context.merge(merchant_id: merchant['id'])
-  end
-
-  def context_from_submitter_metadata(submitter)
     metadata = submitter.metadata || {}
-    {
-      merchant_id: metadata['merchant_id'],
-      merchant_identity_id: metadata['merchant_identity_id'],
-      attio_company_id: metadata['attio_company_id'],
-      attio_person_id: metadata['attio_person_id']
-    }.compact
+    supplied_id = metadata['merchant_id'].presence
+    if supplied_id && context[:merchant_id] && supplied_id.to_s != context[:merchant_id].to_s
+      raise ControlPlaneClient::Error, 'Conflicting merchant identities'
+    end
+    merchant_id = supplied_id || context[:merchant_id]
+    merchant = nil
+    # Explicit Portal submissions never need an event scan or fuzzy name match.
+    if merchant_id.blank?
+      merchant = ControlPlaneClient.find_merchant_for_document_context(email: submitter.email)
+      merchant_id = merchant&.dig('id')
+    end
+    return if merchant_id.blank?
+
+    context.merge(
+      merchant_id:,
+      agreement_stack_key: metadata['agreement_stack_key'].presence || merchant&.dig('agreement_stack_key'),
+      sort_order: Integer(metadata['sort_order'], exception: false)
+    ).compact
   end
 
   def sync_submission(submission, template, context, submitter = nil)
@@ -109,19 +93,22 @@ module MerchantPortalDocumentSync
       embed_src: "#{Docuseal::CONSOLE_URL}/s/#{submitter.slug}",
       **lifecycle,
       archived_at: submission.archived_at&.iso8601,
+      agreement_stack_key: context[:agreement_stack_key],
+      requires_sms_verification: true,
       sort_order: context[:sort_order]
-    }).first
+    }.compact).first
+    raise ControlPlaneClient::Error, 'Missing merchant document receipt' if document&.dig('id').blank?
 
-    portal_url = merchant_portal_url(document&.dig('id') || submitter.submission_id)
+    portal_url = merchant_portal_url(document['id'])
     preferences = submitter.preferences.merge(
       'only_required_fields' => false,
       'portal_signing_url' => portal_url
     )
 
-    submitter.update!(
-      metadata: submitter.metadata.merge(submitter_metadata(context)).compact,
-      preferences:
-    )
+    metadata = submitter.metadata.merge('merchant_id' => context[:merchant_id], 'requires_sms_verification' => true)
+    if submitter.preferences != preferences || submitter.metadata != metadata
+      submitter.update!(metadata:, preferences:)
+    end
 
     document
   end
@@ -159,18 +146,10 @@ module MerchantPortalDocumentSync
     'pending'
   end
 
-  def submitter_metadata(context)
-    {
-      'merchant_id' => context[:merchant_id],
-      'merchant_identity_id' => context[:merchant_identity_id],
-      'attio_company_id' => context[:attio_company_id],
-      'attio_person_id' => context[:attio_person_id]
-    }
-  end
-
   def merchant_submitter_for(submission)
     submitters = submission.submitters.to_a
-    submitters.find { |submitter| submitter_role(submission, submitter).match?(/first party|merchant|owner/i) } ||
+    submitters.find { |submitter| submitter.metadata['merchant_id'].present? } ||
+      submitters.find { |submitter| submitter_role(submission, submitter).match?(/first party|merchant|owner/i) } ||
       submitters.find { |submitter| submitter.email.to_s.exclude?('@split-llc.com') } ||
       submitters.first
   end
@@ -178,12 +157,6 @@ module MerchantPortalDocumentSync
   def submitter_role(submission, submitter)
     template_submitters = submission.template_submitters || submission.template.submitters
     template_submitters.find { |item| item['uuid'] == submitter.uuid }&.dig('name').to_s
-  end
-
-  def merchant_name_from_template(template_name)
-    normalized = template_name.to_s.sub(/\A(MPA|MLA|INSTALL|FRPA|LOD)[^_]*_?/i, '')
-    normalized = normalized.sub(/\A(payroc|epi|sub|tcg|exec|maverick|mav)_/i, '')
-    normalized.tr('_-', ' ').squish.presence
   end
 
   def merchant_portal_url(document_id)

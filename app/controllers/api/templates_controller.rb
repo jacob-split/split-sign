@@ -4,6 +4,10 @@ module Api
   class TemplatesController < ApiBaseController
     load_and_authorize_resource :template, except: %i[create merge]
 
+    rescue_from Templates::PortalDisclosures::LayoutError do |error|
+      render json: { error: error.message }, status: :unprocessable_content
+    end
+
     def index
       templates = filter_templates(@templates, params)
 
@@ -29,6 +33,7 @@ module Api
       render json: {
         data: templates.map do |t|
           Templates::SerializeForApi.call(t,
+                                          portal: request.headers['X-Split-Portal-Fields'] == '1',
                                           schema_documents: schema_documents.select { |e| e.record_id == t.id },
                                           preview_image_attachments:,
                                           expires_at:)
@@ -42,7 +47,11 @@ module Api
     end
 
     def show
-      render json: Templates::SerializeForApi.call(@template)
+      render json: Templates::SerializeForApi.call(
+        @template, portal: request.headers['X-Split-Portal-Fields'] == '1',
+        disclosure_state: request.headers['X-Split-Disclosure-State'],
+        daily_ach: request.headers['X-Split-Daily-ACH'] == '1'
+      )
     end
 
     def create

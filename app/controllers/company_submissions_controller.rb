@@ -19,6 +19,10 @@ class CompanySubmissionsController < ApplicationController
 
   def create
     template = current_account.templates.find(params[:template_id])
+    if PortalAgreementRelease.managed?(template)
+      return redirect_to template_path(template), alert: PortalAgreementRelease::MESSAGE
+    end
+
     field_values = params[:field_values]&.to_unsafe_h || {}
     data_paths = params[:data_paths]&.to_unsafe_h || {}
 

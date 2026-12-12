@@ -6,6 +6,7 @@ class SubmitFormInviteController < ApplicationController
 
   def create
     submitter = Submitter.find_by!(slug: params[:submit_form_slug])
+    return head :forbidden unless MerchantSigningProof.accessible?(submitter)
 
     return head :unprocessable_content unless can_invite?(submitter)
 

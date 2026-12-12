@@ -125,6 +125,18 @@
               "type": "integer"
             },
             "description": "The unique identifier of the template to end the list with. It allows you to receive only templates with id less than the specified value."
+          },
+          {
+            "name": "X-Split-Portal-Fields",
+            "in": "header",
+            "required": false,
+            "description": "Use the reviewed Portal field layout for this snapshot.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
           }
         ],
         "responses": {
@@ -651,6 +663,47 @@
             },
             "description": "The unique identifier of the document template.",
             "example": 1000001
+          },
+          {
+            "name": "X-Split-Portal-Fields",
+            "in": "header",
+            "required": false,
+            "description": "Use the reviewed Portal field layout for this snapshot.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          },
+          {
+            "name": "X-Split-Disclosure-State",
+            "in": "header",
+            "required": false,
+            "description": "Verified merchant state for an applicable funding disclosure.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "FL",
+                "UT",
+                "NY",
+                "CA",
+                "VA",
+                "CT"
+              ]
+            }
+          },
+          {
+            "name": "X-Split-Daily-ACH",
+            "in": "header",
+            "required": false,
+            "description": "Include the separately approved optional program. Omit by default.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
           }
         ],
         "responses": {
@@ -1731,9 +1784,51 @@
           "Submissions"
         ],
         "summary": "Create a submission",
-        "description": "This API endpoint allows you to create signature requests (submissions) for a document template and send them to the specified submitters (signers).<br><b>Related Guides</b><br><a href=\"https://sign.split-llc.com/guides/send-documents-for-signature-via-api\" class=\"link\">Send documents for signature via API</a><br><a href=\"https://sign.split-llc.com/guides/pre-fill-pdf-document-form-fields-with-api\" class=\"link\">Pre-fill PDF document form fields with API</a>",
+        "description": "This API endpoint allows you to create signature requests (submissions) for a document template and send them to the specified submitters (signers).<br><b>Related Guides</b><br><a href=\"https://sign.split-llc.com/guides/send-documents-for-signature-via-api\" class=\"link\">Send documents for signature via API</a><br><a href=\"https://sign.split-llc.com/guides/pre-fill-pdf-document-form-fields-with-api\" class=\"link\">Pre-fill PDF document form fields with API</a> Reusable Portal Agreements masters require the authorized Portal flow, one SMS-protected signer and disabled invitation flags.",
         "operationId": "createSubmission",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "X-Split-Portal-Fields",
+            "in": "header",
+            "required": false,
+            "description": "Use the reviewed Portal field layout for this snapshot.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          },
+          {
+            "name": "X-Split-Disclosure-State",
+            "in": "header",
+            "required": false,
+            "description": "Verified merchant state for an applicable funding disclosure.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "FL",
+                "UT",
+                "NY",
+                "CA",
+                "VA",
+                "CT"
+              ]
+            }
+          },
+          {
+            "name": "X-Split-Daily-ACH",
+            "in": "header",
+            "required": false,
+            "description": "Include the separately approved optional program. Omit by default.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -11198,6 +11293,12 @@
         "responses": {
           "200": {
             "description": "Native owner response"
+          },
+          "409": {
+            "description": "An existing event key refers to different SMS evidence."
+          },
+          "422": {
+            "description": "Unsupported event or incomplete provider evidence."
           }
         },
         "requestBody": {
@@ -11220,7 +11321,50 @@
                   },
                   "data": {
                     "type": "object",
-                    "additionalProperties": true
+                    "properties": {
+                      "channel": {
+                        "type": "string",
+                        "enum": [
+                          "sms"
+                        ]
+                      },
+                      "provider": {
+                        "type": "string",
+                        "enum": [
+                          "telnyx_verify"
+                        ]
+                      },
+                      "external_event_id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "merchant_document_id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "telnyx_profile_id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "telnyx_verification_id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "telnyx_response_code": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Must be accepted for phone_verified and complete_verification."
+                      }
+                    },
+                    "additionalProperties": true,
+                    "required": [
+                      "channel",
+                      "provider",
+                      "external_event_id",
+                      "merchant_document_id",
+                      "telnyx_profile_id",
+                      "telnyx_verification_id"
+                    ]
                   },
                   "event_timestamp": {
                     "type": "string"
@@ -11228,7 +11372,8 @@
                 },
                 "additionalProperties": true,
                 "required": [
-                  "event_type"
+                  "event_type",
+                  "data"
                 ]
               }
             }
@@ -11637,7 +11782,19 @@
     },
     {
       "path": "lib/split_agent_contract.rb",
-      "sha256": "098696e03da19177952583b8d75077563e3ae72252e76480c7b36333c2a60663"
+      "sha256": "f7b0d474150755b256ca4d9b4e459f208a0ce03b3537b76f715ed5ed9c57f419"
+    },
+    {
+      "path": "app/services/merchant_signing_proof.rb",
+      "sha256": "c98ae11d7df91a4bf7e41b1665fcbfbcb204e4af984475463d912d816d21a057"
+    },
+    {
+      "path": "app/services/portal_agreement_release.rb",
+      "sha256": "d7b97267fd12aa3cccdf6c6d3af0ff095ff65d2751d5d6e7ef06a52aa25b6be4"
+    },
+    {
+      "path": "lib/templates/serialize_for_api.rb",
+      "sha256": "95dcf456c8730780f344a9a47cee84805ca1209ca4338b59bc3c82bbf0afea0e"
     },
     {
       "path": "lib/submissions/serialize_for_api.rb",
@@ -11665,7 +11822,7 @@
     },
     {
       "path": "app/controllers/api/attachments_controller.rb",
-      "sha256": "d86b05120c916311c7ee834ca9cf0ee95022c4aa3eceba45182965cb767ffec5"
+      "sha256": "b28f22916969f38a3fef135e02639c64bd160fa07b9053950109de42739ae827"
     },
     {
       "path": "app/controllers/api/form_events_controller.rb",
@@ -11673,7 +11830,7 @@
     },
     {
       "path": "app/controllers/api/submission_audit_events_controller.rb",
-      "sha256": "1af5c6912c7896affb201e62a1d032e7521628586359e96858d0c8ba8db9e86f"
+      "sha256": "79d3a228d76fc97de0d91d9acba223e98f3f7f244d2f7d0a83c03cef5bd5b093"
     },
     {
       "path": "app/controllers/api/submission_documents_controller.rb",
@@ -11685,7 +11842,7 @@
     },
     {
       "path": "app/controllers/api/submissions_controller.rb",
-      "sha256": "3add76d8e55ee60b68e7422e755c28df1a38cb90144489d2c415a7b7377679d6"
+      "sha256": "3bbfe3e83cf5f963236ee328f87eb99fd31b9e10312df17f90cf5cea040bc87e"
     },
     {
       "path": "app/controllers/api/submitter_email_clicks_controller.rb",
@@ -11693,11 +11850,11 @@
     },
     {
       "path": "app/controllers/api/submitter_form_views_controller.rb",
-      "sha256": "61a8ef4c62441bb2b7330583225daa8f30046bdbd0f124465f3f074d444de454"
+      "sha256": "0a5be1e82b93606243222c39705dfd2a7e0a60977b7db01c58eaa85da5c97174"
     },
     {
       "path": "app/controllers/api/submitters_controller.rb",
-      "sha256": "a23363e7d21d944466ead508d1a39f40988f7d1c23127895baed8390045365c7"
+      "sha256": "ccf9dd5cffea2aa29133400599425ba780e6b9e23bbebc79e7a5e306e82fdc72"
     },
     {
       "path": "app/controllers/api/templates_clone_controller.rb",
@@ -11705,7 +11862,7 @@
     },
     {
       "path": "app/controllers/api/templates_controller.rb",
-      "sha256": "52dd026e1f0e076409ca52f358a990320b305b12d0d4dcccdcd60ff8707e4423"
+      "sha256": "17145d217016ab91c006fe73518fe7defc732131cc90511953a7be57e1ecfc55"
     },
     {
       "path": "app/controllers/api/tools_controller.rb",

@@ -11,6 +11,9 @@ class StartFormController < ApplicationController
   before_action :load_resubmit_submitter, only: :update
   before_action :load_template
   before_action :authorize_start!, only: :update
+  before_action only: %i[show update] do
+    head :forbidden if PortalAgreementRelease.managed?(@template)
+  end
 
   COOKIES_TTL = 12.hours
   COOKIES_DEFAULTS = { httponly: true, secure: Rails.env.production? }.freeze

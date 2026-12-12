@@ -6,6 +6,7 @@ class SubmitFormDeclineController < ApplicationController
 
   def create
     submitter = Submitter.find_by!(slug: params[:submit_form_slug])
+    return head :forbidden unless MerchantSigningProof.accessible?(submitter)
 
     return redirect_to submit_form_path(submitter.slug) if submitter.declined_at? ||
                                                            submitter.completed_at? ||

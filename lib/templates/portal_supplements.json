@@ -1,0 +1,53 @@
+{
+  "a6539e03-4e72-406f-8e24-7e022ef15902": [
+    ["mailing_same_legal", "99d6ec3d-1f78-5126-a26c-7ba8b19cb7b6", "computed.mailing_matches_legal", 0, 456.03, 277.47, 8.96, 8.96, 0, ""],
+    ["physical_same_legal", "1ac3aacd-7cd8-503a-807a-8264b72eae40", "computed.physical_matches_legal", 0, 456.03, 305.31, 8.96, 8.96, 0, ""],
+    ["owner2_control_prong_no", "d921ea5c-5be4-5396-91a5-e6f170a355dc", "otherOwner.present", 2, 481.02, 356, 8.92, 8.92, 0, ""]
+  ],
+  "261f73b2-b956-4eb1-8f81-763694af5cc7": [
+    ["equipment_location_if_different", "b33b451e-40d2-5836-a466-f3bdfa752591", "computed.alternate_delivery_address", 1, 135, 227, 447, 13, 8.5, "left"]
+  ],
+  "4c27763d-5b95-4fb3-bfe9-65791bf44df1": [
+    ["payzli_partner_id", "2768b13a-54e0-5222-ab44-ed5347306c4b", "agreement.partner_id", 0, 62, 64, 123, 14.45, 9, "left"]
+  ],
+  "d82be6b2-f5b8-4c2d-97ca-b1252d3034bb": [
+    ["mpa_billing_street", "c6b0b220-1f42-5bde-b436-332fd32e468e", "computed.billing_street", 0, 61.5, 276.5, 214, 13.4, 8, "left"],
+    ["mpa_billing_city", "99f47543-81bc-53c7-892d-1e18438c5144", "computed.billing_city", 0, 289.5, 276.5, 119, 13.4, 8, "left"],
+    ["mpa_billing_state", "5469017e-ef7b-59a7-a47b-269133b07dfe", "computed.billing_state", 0, 418.5, 276.5, 66, 13.4, 8, "left"],
+    ["mpa_billing_zip", "1d706dc1-face-5535-9054-0ee687b9c10c", "computed.billing_zip", 0, 494.5, 276.5, 43, 13.4, 8, "left"],
+    ["mpa_shipping_name", "0fcdb208-8612-5880-8a48-1302c1717bb6", "computed.shipping_name", 5, 315, 155, 154, 17, 8.5, "left"],
+    ["mpa_shipping_phone", "4dfe2ede-3f2a-579a-97a2-a1329746f32d", "computed.shipping_phone", 5, 477, 155, 108, 17, 8.5, "left"],
+    ["mpa_shipping_street", "aa8c7cad-696b-5ba3-b6d8-eb3a5507e86c", "computed.shipping_street", 5, 341, 175, 241, 18, 8.5, "left"],
+    ["mpa_shipping_city_state_zip", "e1cb857a-9d71-58c6-bad7-eedb4b4694ff", "computed.shipping_city_state_zip", 5, 359, 196, 225, 18, 8.5, "left"],
+    ["mpa_additional_owner_first_name", "ea0ffd14-c7c0-56d7-88ee-2171303d15db", "otherOwner.first_name", 0, 62.2, 662.2, 102.6, 13, 8, "left"],
+    ["mpa_additional_owner_last_name", "45c476aa-b22f-53d6-b9da-cebf230ab023", "otherOwner.last_name", 0, 177.2, 662.2, 101.6, 13, 8, "left"],
+    ["mpa_additional_owner_dob", "5052f44f-90cf-53c4-9194-269bb0ac6ca7", "otherOwner.dob", 0, 290.2, 661.2, 117.6, 13, 8, "left"],
+    ["mpa_additional_owner_ssn", "ab9017f2-f1be-5960-bb3e-710fad8d7b7b", "otherOwner.ssn", 0, 420.2, 660.2, 64.6, 13, 8, "left"],
+    ["mpa_additional_owner_ownership_pct", "399f0e1e-84ee-55da-90be-4dc10bf1f039", "otherOwner.ownership_pct", 0, 496.2, 659.2, 42.6, 13, 8, "left"],
+    ["mpa_additional_owner_street", "56d2484c-e76e-54b0-ab00-35f980da82f6", "otherOwner.street", 0, 62.2, 693.2, 217.6, 13, 8, "left"],
+    ["mpa_additional_owner_city", "c796461f-877b-59f2-a44a-7e266c45792d", "otherOwner.city", 0, 290.2, 692.2, 117.6, 13, 8, "left"],
+    ["mpa_additional_owner_state", "9d599fd7-ca7c-5ba4-91c8-9e9a186c1cdc", "otherOwner.state", 0, 422.2, 692.2, 64.6, 13, 8, "left"],
+    ["mpa_additional_owner_zip", "bbe275a8-3196-581b-bdce-09076bde9dc8", "otherOwner.zip", 0, 495.2, 692.2, 43.6, 13, 8, "left"],
+    ["mpa_additional_owner_email", "acf9c2a9-eefc-5ff5-9051-d62875dadc4b", "otherOwner.email", 0, 62.2, 725.2, 217.6, 13, 8, "left"],
+    ["mpa_additional_owner_business_phone", "3c665ba0-e18c-5393-b095-9585e0d1e812", "otherOwner.business_phone", 0, 290.2, 725.2, 118.6, 13, 8, "left"],
+    ["mpa_additional_owner_phone", "67311211-8831-5726-bee5-b0a61bfa1ab6", "otherOwner.phone", 0, 419.2, 725.2, 120.6, 13, 8, "left"]
+  ],
+  "549d7e06-5236-427f-9126-b809ab4c5981": [
+    ["mla_billing_street", "bd6378e8-c01d-500c-982b-f1607c4b286c", "computed.billing_street", 0, 25.25, 164.29, 188.95, 11.73, 8.5, "left"],
+    ["mla_billing_city", "cadddfde-f75f-5f54-b254-f65da1f52309", "computed.billing_city", 0, 222.25, 164.29, 133.95, 11.73, 8.5, "left"],
+    ["mla_billing_state", "2487791b-96eb-53bf-ad72-050f00840b4e", "computed.billing_state", 0, 366.25, 164.29, 21.95, 11.73, 8.5, "left"],
+    ["mla_billing_zip", "70884fcc-b076-50a0-b2b1-14cf693c6a52", "computed.billing_zip", 0, 395.25, 164.29, 56.95, 11.73, 8.5, "left"],
+    ["mla_terminal_serial", "1c8d07d7-5348-56d7-995c-c98ff6c791c7", "agreement.device_serial", 0, 436.4, 221.29, 96.8, 11.73, 8.5, "center"]
+  ],
+  "80ece0db-124e-4d68-a025-44ee21094162": [
+    ["verification_bank_name", "6c9019cf-a521-5724-a809-218db067f2ab", "merchant.bank_name", 11, 103.25, 130.6, 421.95, 12.42, 9, "left"],
+    ["verification_bank_website", "01ad6841-80fc-53bb-bf96-25b960766d2e", "bankBranch.website", 11, 123.25, 146.6, 399.95, 12.42, 9, "left"],
+    ["verification_legal_name", "f63585d2-6d2c-53d8-afa0-b72404ec5455", "merchant.business_name", 11, 87.25, 376.6, 206.95, 12.42, 9, "left"],
+    ["verification_title", "8e95e42b-a011-56c9-8038-adb2b3a27fbd", "computed.title", 11, 317.25, 404.6, 120.95, 12.42, 9, "left"],
+    ["branch_phone", "25d46188-b31c-56a6-9dc0-a5c09191d457", "bankBranch.phone", 12, 450.25, 360.6, 111.95, 12.42, 9, "left"],
+    ["branch_street", "a827ed55-602e-566b-9d92-d8ec743780fe", "bankBranch.street", 12, 47.25, 390.6, 467.95, 12.42, 9, "left"],
+    ["branch_city", "90a05ff2-fbc7-5965-9406-b0b94ed33711", "bankBranch.city", 12, 65.25, 411.6, 147.95, 12.42, 9, "left"],
+    ["branch_state", "8c32cbc5-8704-5edd-aab3-396e911203ca", "bankBranch.state", 12, 284.25, 411.6, 116.95, 12.42, 9, "left"],
+    ["branch_zip", "f805cd21-267d-5dbc-9c93-385e74e8e5a5", "bankBranch.zip", 12, 437.25, 411.6, 134.95, 12.42, 9, "left"]
+  ]
+}

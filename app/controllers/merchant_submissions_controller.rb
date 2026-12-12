@@ -8,8 +8,13 @@ class MerchantSubmissionsController < ApplicationController
   end
 
   def new
-    @templates = current_account.templates.active.preload(:folder).order(:name)
+    @templates = current_account.templates.active.preload(folder: :parent_folder).order(:name)
     @template = current_account.templates.find_by(id: params[:template_id])
+    if PortalAgreementRelease.managed?(@template)
+      return redirect_to template_path(@template), alert: PortalAgreementRelease::MESSAGE
+    end
+
+    @templates = @templates.reject { |template| PortalAgreementRelease.managed?(template) }
   end
 
   def search_merchants
@@ -31,7 +36,8 @@ class MerchantSubmissionsController < ApplicationController
   def preview
     merchant = ControlPlaneClient.fetch_merchant(params[:merchant_id])
     principals = ControlPlaneClient.fetch_principals(params[:merchant_id])
-    principal = principals&.first || {}
+    control_people = Array.wrap(principals).select { |person| person['is_control_person'] == true }
+    principal = control_people.one? ? control_people.first : {}
 
     MerchantPii.decrypt_merchant(merchant)
     MerchantPii.decrypt_principal(principal) if principal.present?
@@ -72,6 +78,10 @@ class MerchantSubmissionsController < ApplicationController
 
   def create
     template = current_account.templates.find(params[:template_id])
+    if PortalAgreementRelease.managed?(template)
+      return redirect_to template_path(template), alert: PortalAgreementRelease::MESSAGE
+    end
+
     field_values = params[:field_values]&.to_unsafe_h || {}
     agent_only_fields = params[:agent_only_fields] || []
     data_paths = params[:data_paths]&.to_unsafe_h || {}
@@ -133,7 +143,9 @@ class MerchantSubmissionsController < ApplicationController
         values: submitter_values
       }
       if idx == 0
-        metadata = { 'merchant_id' => merchant_id }
+        metadata = { 'merchant_id' => merchant_id, 'sort_order' => 100,
+                     'requires_sms_verification' => merchant_id.present? }
+        metadata['agreement_stack_key'] = merchant['agreement_stack_key'] if merchant['agreement_stack_key'].present?
         metadata['provider_mid'] = merchant['provider_mid'] if merchant['provider_mid'].present?
         attrs[:metadata] = metadata
       end
@@ -169,8 +181,6 @@ class MerchantSubmissionsController < ApplicationController
     submitter = submissions.first&.submitters&.first
 
     if submitter
-      ControlPlaneClient.update_merchant(merchant_id, { onboarding_status: 'awaiting_signature' }) if merchant_id.present?
-
       # Save field mappings before delivery so a control-plane error cannot
       # leave the merchant in a signature loop with an untracked document.
       save_field_mappings(template, data_paths, agent_only_fields) if data_paths.present?

@@ -12,10 +12,8 @@ RSpec.describe MerchantPortalDocumentSync do
 
   before do
     submitter.update!(metadata: { 'merchant_id' => 'merchant-123', 'source' => 'manual_send' })
-    allow(ControlPlaneClient).to receive(:find_generated_docuseal_artifact).and_return(nil)
     allow(ControlPlaneClient).to receive(:find_merchant_for_document_context).and_return(nil)
     allow(ControlPlaneClient).to receive(:upsert_merchant_document).and_return([{ 'id' => 'doc-123' }])
-    allow(MerchantPortalReviewAgreementGenerator).to receive(:maybe_generate_for_portal_onboarding)
   end
 
   it 'uses submitter metadata as the portal document context for manual/non-default sends' do
@@ -31,6 +29,16 @@ RSpec.describe MerchantPortalDocumentSync do
       )
     )
     expect(submitter.reload.preferences['portal_signing_url']).to include('agreement=doc-123')
+  end
+
+  it 'uses the explicit selection and order without looking up historical records' do
+    submitter.update!(metadata: { 'merchant_id' => 'merchant-123', 'sort_order' => 101,
+                                  'agreement_stack_key' => 'payzli_private_client' })
+    expect(ControlPlaneClient).not_to receive(:find_merchant_for_document_context)
+    described_class.sync_submissions([submission], template:)
+    expect(ControlPlaneClient).to have_received(:upsert_merchant_document).with(
+      hash_including(agreement_stack_key: 'payzli_private_client', sort_order: 101, requires_sms_verification: true)
+    )
   end
 
   it 'fails closed when the control plane cannot persist the submission' do
@@ -71,13 +79,24 @@ RSpec.describe MerchantPortalDocumentSync do
     )
   end
 
-  it 'queues portal review agreement generation instead of running it in the request' do
+  it 'never enqueues a second set of agreements for a portal submission' do
     job_class = class_double('GenerateMerchantPortalReviewAgreementsJob').as_stubbed_const
     submitter.update!(metadata: { 'merchant_id' => 'merchant-123', 'source' => 'merchant_portal_onboarding' })
 
-    expect(job_class).to receive(:perform_async).with('submission_ids' => [submission.id])
-    expect(MerchantPortalReviewAgreementGenerator).not_to receive(:maybe_generate_for_portal_onboarding)
+    expect(job_class).not_to receive(:perform_async)
 
+    expect do
+      described_class.sync_submissions([submission], template:)
+    end.not_to change(Submission, :count)
+  end
+
+  it 'retains the owned account stack when a direct document has a unique merchant match' do
+    submitter.update!(metadata: {})
+    allow(ControlPlaneClient).to receive(:find_merchant_for_document_context)
+      .and_return({ 'id' => 'merchant-abc', 'agreement_stack_key' => 'payzli_private_client' })
     described_class.sync_submissions([submission], template:)
+    expect(ControlPlaneClient).to have_received(:upsert_merchant_document)
+      .with(hash_including(merchant_id: 'merchant-abc', agreement_stack_key: 'payzli_private_client',
+                           requires_sms_verification: true))
   end
 end
