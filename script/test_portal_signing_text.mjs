@@ -28,3 +28,12 @@ test('one-click and individual review use the same first and last initials', () 
   assert.equal(portalInitials('étienne'), 'É')
   assert.equal(portalInitials(''), '')
 })
+
+test('each printed signature and initial receives its own stop in page order', async () => {
+  const { portalPlaces } = await import('../app/javascript/submission_form/portal_signing_text.mjs')
+  const area = (page, y) => ({ attachment_uuid: 'one', page, y, x: 0.1 })
+  const signature = { type: 'signature', areas: [area(1, 0.6), area(0, 0.9)] }
+  const initials = { type: 'initials', areas: [area(1, 0.2)] }
+  assert.deepEqual(portalPlaces([signature, initials]).map(p => p.area),
+    [signature.areas[1], initials.areas[0], signature.areas[0]])
+})

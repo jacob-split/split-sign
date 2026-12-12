@@ -1,5 +1,6 @@
 {
   "a6539e03-4e72-406f-8e24-7e022ef15902": [
+    ["ach_return_fee", "b45c9c39-1344-42fa-8705-03ad42ac51ca", "constant.template_default", 1, 369.03, 558.39, 54.14, 13.0, 8, "left"],
     ["mailing_same_legal", "99d6ec3d-1f78-5126-a26c-7ba8b19cb7b6", "computed.mailing_matches_legal", 0, 456.03, 277.47, 8.96, 8.96, 0, ""],
     ["physical_same_legal", "1ac3aacd-7cd8-503a-807a-8264b72eae40", "computed.physical_matches_legal", 0, 456.03, 305.31, 8.96, 8.96, 0, ""],
     ["owner2_control_prong_no", "d921ea5c-5be4-5396-91a5-e6f170a355dc", "otherOwner.present", 2, 481.02, 356, 8.92, 8.92, 0, ""]

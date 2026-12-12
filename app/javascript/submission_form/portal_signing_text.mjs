@@ -38,3 +38,14 @@ export function portalInitials (name) {
   const words = parts.length > 1 ? [parts[0], parts[parts.length - 1]] : parts
   return words.map(part => Array.from(part)[0]).join('').toUpperCase()
 }
+
+// A single DocuSeal field may appear more than once. Each printed mark needs
+// its own deliberate click, even when the completed values use one attachment.
+export function portalPlaces (actions) {
+  const order = new Map()
+  return actions.flatMap(field => field.areas.map(area => {
+    if (!order.has(area.attachment_uuid)) order.set(area.attachment_uuid, order.size)
+    return { field, area }
+  })).sort((a, b) => order.get(a.area.attachment_uuid) - order.get(b.area.attachment_uuid) ||
+    a.area.page - b.area.page || a.area.y - b.area.y || a.area.x - b.area.x)
+}

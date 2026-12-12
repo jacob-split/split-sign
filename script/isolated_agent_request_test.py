@@ -73,6 +73,9 @@ cd /app
 apk add --no-cache build-base git yaml-dev
 cp -a /source/app /source/lib /source/spec /app/
 cp /source/.rspec /app/.rspec
+# The release image has precompiled assets and no web build toolchain.
+mkdir -p /app/public/packs-test
+cp /app/public/packs/manifest.json /app/public/packs-test/manifest.json
 # Production images omit the generated schema.rb; use the tracked PostgreSQL schema.
 cp /source/db/schema.rb.pg /app/db/schema.rb
 bundle config unset without

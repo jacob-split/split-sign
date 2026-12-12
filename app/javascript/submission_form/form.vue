@@ -9,9 +9,9 @@
     :with-signature-id="withSignatureId"
     :attachments-index="attachmentsIndex"
     :with-label="!portalSigningFlow && withFieldLabels && !isAnonymousChecboxes && showFieldNames"
-    :current-step="currentStepFields"
+    :current-step="portalReview && reviewArea ? stepFields.find(step => step.some(f => f.areas.includes(reviewArea))) : currentStepFields"
     :scroll-padding="scrollPadding"
-    @focus-step="[saveStep(), currentField?.type !== 'checkbox' ? isFormVisible = true : '', goToStep($event, false, true)]"
+    @focus-step="!portalReview && [saveStep(), currentField?.type !== 'checkbox' ? isFormVisible = true : '', goToStep($event, false, true)]"
   />
   <!-- The server already prints fixed values, dates and masked identifiers. -->
   <FieldAreas
@@ -147,6 +147,8 @@
           <PortalApproval
             v-if="portalActions"
             :actions="portalActions"
+            :staged="portalReview"
+            @focus-area="focusReviewArea"
             :submitter="submitter"
             :complete="completePortalAgreement"
             @busy="isSubmitting = $event"
@@ -725,6 +727,7 @@ export default {
       required: false,
       default: false
     },
+    portalReview: Boolean,
     portalSigningFlow: {
       type: Boolean,
       required: false,
@@ -940,6 +943,7 @@ export default {
       phoneVerifiedValues: {},
       orientation: screen?.orientation?.type,
       isSubmitting: false,
+      reviewArea: null,
       individualReview: false,
       isSubmittingComplete: false,
       submittedValues: {},
@@ -1231,7 +1235,9 @@ export default {
       }
     })
 
-    if (this.queryParams.get('field_uuid')) {
+    if (this.portalReview) {
+      this.currentStep = 0
+    } else if (this.queryParams.get('field_uuid')) {
       const stepIndex = this.stepFields.findIndex((fields) => {
         return fields.some((f) => f.uuid === this.queryParams.get('field_uuid'))
       })
@@ -1283,7 +1289,7 @@ export default {
     this.$nextTick(() => {
       this.recalculateButtonDisabledKey = Math.random()
 
-      if (!this.dryRun) {
+      if (!this.dryRun && !this.portalReview) {
         Promise.all([
           this.maybeTrackEmailClick(),
           this.maybeTrackSmsClick()
@@ -1588,6 +1594,10 @@ export default {
         })
       }
     },
+    focusReviewArea (area) {
+      this.reviewArea = area
+      this.$nextTick(() => this.$refs.areas?.scrollIntoArea(area))
+    },
     scrollIntoField (field) {
       if (this.enableScrollIntoField && field && this.$refs.areas) {
         return this.$refs.areas.scrollIntoField(field)
@@ -1610,7 +1620,7 @@ export default {
       data.set('timezone', Intl.DateTimeFormat().resolvedOptions().timeZone)
       const response = await this.saveStep(data)
       if (response.status !== 200 || response.redirected) throw new Error('Approval not confirmed')
-      await this.performComplete(response)
+      if (!this.portalReview) await this.performComplete(response)
     },
     async submitStep (e) {
       if (this.portalActions || this.isSubmitting) return

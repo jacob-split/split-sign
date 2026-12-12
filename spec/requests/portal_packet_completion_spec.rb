@@ -39,6 +39,20 @@ describe 'Portal packet generation and signing' do
       expect(response).to have_http_status(:forbidden)
       expect(response.body).not_to include('Portal Business LLC')
       expect(response.headers['Cache-Control']).to include('no-store')
+      review = headers.merge('X-Portal-Review' => merchant_id, 'X-Portal-Submission' => signer.submission_id.to_s)
+      get "/s/#{signer.slug}", headers: review.slice('X-Portal-Review', 'X-Portal-Submission')
+      expect(response).to have_http_status(:forbidden)
+      get "/s/#{signer.slug}", headers: review.merge('X-Portal-Review' => SecureRandom.uuid)
+      expect(response).to have_http_status(:forbidden)
+      get "/s/#{signer.slug}", headers: review.merge('X-Portal-Submission' => '0')
+      expect(response).to have_http_status(:forbidden)
+      get "/s/#{signer.slug}", headers: review
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include('data-portal-review="true"')
+      expect(response.headers['Cache-Control']).to include('no-store')
+      put "/s/#{signer.slug}", headers: review, params: { completed: 'true', portal_signing_flow: 'true' }
+      expect(response).to have_http_status(:forbidden)
+      expect(signer.reload.completed_at).to be_nil
       get "/s/#{signer.slug}/values", params: { field_uuid: field['uuid'] }
       expect(response).to have_http_status(:forbidden)
       get "/s/#{signer.slug}/download"

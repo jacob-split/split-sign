@@ -29,10 +29,11 @@ class SubmitFormController < ApplicationController
 
     Submissions.preload_with_pages(submission)
 
-    Submitters::MaybeUpdateDefaultValues.call(@submitter, current_user)
+    Submitters::MaybeUpdateDefaultValues.call(@submitter, current_user) unless @portal_review
 
     @attachments_index = build_attachments_index(submission)
 
+    return if @portal_review
     return unless @form_configs[:prefill_signature]
 
     if (user_signature = UserConfigs.load_signature(current_user))
@@ -93,11 +94,26 @@ class SubmitFormController < ApplicationController
 
   private
 
+  # Only the authenticated portal server can request a review of the selected
+  # merchant occurrence. Never apply this exception to uploads or submission.
+  def portal_review?
+    return false unless request.get? && action_name == 'show' && !@submitter.completed_at?
+    return false if @submitter.submission.archived_at? || @submitter.declined_at? || @submitter.submission.expired?
+    return false if @submitter.submission.template&.archived_at?
+    return false unless request.headers['X-Portal-Review'].present? && request.headers['X-Auth-Token'].present?
+    return false unless @submitter.metadata['merchant_id'].to_s == request.headers['X-Portal-Review']
+    return false unless @submitter.submission_id.to_s == request.headers['X-Portal-Submission']
+
+    sha256 = Digest::SHA256.hexdigest(request.headers['X-Auth-Token'])
+    User.joins(:access_token).active.exists?(account_id: @submitter.account.id, access_token: { sha256: })
+  end
+
   def require_portal_proof
     return unless MerchantSigningProof.required?(@submitter)
 
     response.headers['Cache-Control'] = 'private, no-store'
-    return if @submitter.completed_at? || MerchantSigningProof.valid?(@submitter)
+    @portal_review = portal_review?
+    return if @portal_review || @submitter.completed_at? || MerchantSigningProof.valid?(@submitter)
 
     message = 'Open this agreement from the merchant portal and verify your phone to continue.'
     return render json: { error: message }, status: :forbidden if action_name == 'update'
