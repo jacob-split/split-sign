@@ -20,8 +20,7 @@
       <link href="<%= canonical_url %>" rel="canonical">
     <% end %>
     <%= stylesheet_pack_tag 'application', media: 'all' %>
-      <script src="/split-observability.js" data-split-observability="v1"></script>
-</head>
+  </head>
   <body data-agent-surface="signature" data-agent-api="/api/agent/openapi.json">
     <% if params[:modal].present? %>
       <% url_params = Rails.application.routes.recognize_path(params[:modal], method: :get) %>

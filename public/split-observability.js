@@ -1,144 +1,98 @@
 (() => {
   'use strict';
-  if (window.__splitObservabilityInstalled) return;
+  if (window.__splitObservabilityInstalled || typeof window.fetch !== 'function') return;
   window.__splitObservabilityInstalled = true;
 
-  const ENDPOINT = 'https://www.split-llc.com/api/internal/incidents/client';
-  const seen = new Map();
+  const endpoint = 'https://www.split-llc.com/api/internal/incidents/client';
   const originalFetch = window.fetch.bind(window);
-  const originalError = console.error.bind(console);
-  const originalWarn = console.warn.bind(console);
-  const ERROR_WORDS = /(error|fail(?:ed|ure)?|exception|invalid|timeout|timed out|not found|forbidden|unauthori[sz]ed|disconnect(?:ed)?|socket|query|unavailable|crash|panic|fatal)/i;
+  const seen = new Map();
+  const errorWords = /error|fail(?:ed|ure)?|exception|invalid|timeout|timed out|not found|forbidden|unauthori[sz]ed|disconnect(?:ed)?|socket|query|unavailable|crash|panic|fatal/i;
+  const observerNoise = /ResizeObserver loop (?:completed with undelivered notifications|limit exceeded)/i;
 
-  function clean(value, max = 2400) {
-    let text = String(value ?? '');
-    text = text.replace(/https?:\/\/[^\s?#]+[?#][^\s]+/gi, (url) => url.split(/[?#]/)[0]);
-    text = text.replace(/\/(s|p|e|disk|file|preview|submitters)\/[^\s?#"']+/gi, '/$1/redacted');
-    text = text.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '<email>');
-    text = text.replace(/(?:\+?1[\s.-]*)?\(?\d{3}[\s().-]*\d{3}[\s.-]*\d{4}/g, '<phone>');
-    text = text.replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/gi, '<id>');
-    text = text.replace(/\b(?:eyJ[A-Za-z0-9_-]{20,}|(?:sk|pk|gh[opsu]|xox[baprs]|tskey)[-_][A-Za-z0-9_-]{16,})\b/g, '<credential>');
-    text = text.replace(/\s+/g, ' ').trim();
-    return text.slice(0, max);
+  function position(value) {
+    return Number.isInteger(value) && value > 0 && value <= 1000000 ? value : 0;
   }
 
-  function safeArg(value) {
-    if (value instanceof Error) return `${value.name}: ${value.message}`;
-    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return String(value);
-    if (!value || typeof value !== 'object') return String(value ?? '');
-    const parts = [];
-    for (const key of ['name', 'message', 'code', 'status', 'statusCode', 'operation', 'type']) {
-      const candidate = value[key];
-      if (candidate !== undefined && candidate !== null && typeof candidate !== 'object') parts.push(`${key}=${candidate}`);
-    }
-    return parts.length ? parts.join(' ') : Object.prototype.toString.call(value);
-  }
-
-  function duplicate(key) {
-    const now = Date.now();
-    const prior = seen.get(key) || 0;
-    seen.set(key, now);
-    if (seen.size > 160) {
-      for (const [item, at] of seen) if (now - at > 10 * 60 * 1000) seen.delete(item);
-    }
-    return now - prior < 60 * 1000;
-  }
-
-  function send(kind, message, extra = {}) {
+  // Page content, exception text, request paths and filenames can all contain
+  // signing links or merchant data. Only send fixed categories and numbers.
+  function send(kind, operation, status = 0, line = 0, column = 0) {
     try {
-      const safeMessage = clean(message) || 'Browser error';
-      const key = `${kind}:${safeMessage.slice(0, 700)}:${extra.operation || ''}`;
-      if (duplicate(key)) return;
-      const payload = {
-        kind,
-        message: safeMessage,
-        stack: clean(extra.stack || '', 8000),
-        url: clean(`${location.origin}${location.pathname}`),
-        filename: clean(extra.filename || '', 1000),
-        line: Number(extra.line || 0) || 0,
-        column: Number(extra.column || 0) || 0,
-        operation: clean(extra.operation || '', 500),
-        status: Number(extra.status || 0) || 0,
+      const report = {
+        kind, operation,
+        message: 'Signature client error',
+        url: '/s/redacted',
+        status: Number.isInteger(status) && status >= 100 && status <= 599 ? status : 0,
+        line: position(line), column: position(column),
       };
-      void originalFetch(ENDPOINT, {
+      const body = JSON.stringify(report);
+      const now = Date.now();
+      if (seen.has(body) && now - seen.get(body) < 60000) return;
+      if (seen.size >= 160) seen.delete(seen.keys().next().value);
+      seen.set(body, now);
+      void originalFetch(endpoint, {
         method: 'POST',
         mode: 'cors',
         credentials: 'omit',
+        referrerPolicy: 'no-referrer',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(payload),
+        body,
         keepalive: true,
       }).catch(() => undefined);
     } catch {
-      // Observability must never affect application behavior.
+      // Reporting must never affect signing.
     }
   }
 
   window.addEventListener('error', (event) => {
-    const error = event.error instanceof Error ? event.error : null;
-    send('browser_error', error?.message || event.message || 'Unhandled browser error', {
-      stack: error?.stack,
-      filename: event.filename,
-      line: event.lineno,
-      column: event.colno,
-      operation: 'window.error',
-    });
+    if (observerNoise.test(event.message || '')) return;
+    send('browser_error', 'window.error', 0, event.lineno, event.colno);
   });
-
-  window.addEventListener('unhandledrejection', (event) => {
-    const reason = event.reason;
-    send('unhandled_rejection', reason instanceof Error ? reason.message : safeArg(reason), {
-      stack: reason instanceof Error ? reason.stack : '',
-      operation: 'unhandledrejection',
-    });
-  });
+  window.addEventListener('unhandledrejection', () => send('unhandled_rejection', 'unhandledrejection'));
 
   window.fetch = async (...args) => {
-    const requestUrl = typeof args[0] === 'string' ? args[0] : args[0] instanceof URL ? args[0].toString() : args[0]?.url || '';
-    if (requestUrl.includes('/api/internal/incidents/client')) return originalFetch(...args);
+    const request = args[0];
+    const url = typeof request === 'string' ? request : request instanceof URL ? request.href : request?.url;
+    if (url?.includes('/api/internal/incidents/client')) return originalFetch(...args);
     try {
       const response = await originalFetch(...args);
-      if (response.status >= 500) send('http_5xx', `HTTP ${response.status} from ${clean(requestUrl, 1200)}`, { operation: 'fetch', status: response.status });
+      if (response.status >= 500) send('http_5xx', 'fetch', response.status);
       return response;
     } catch (error) {
-      send('network_error', error instanceof Error ? error.message : 'Browser network request failed', {
-        stack: error instanceof Error ? error.stack : '',
-        operation: `fetch ${clean(requestUrl, 1000)}`,
-      });
+      send('network_error', 'fetch');
       throw error;
     }
   };
 
+  const originalError = console.error.bind(console);
+  const originalWarn = console.warn.bind(console);
   console.error = (...args) => {
-    try { send('ui_error', args.map(safeArg).join(' '), { operation: 'console.error' }); } catch {}
+    if (!observerNoise.test(typeof args[0] === 'string' ? args[0] : '')) send('ui_error', 'console.error');
     originalError(...args);
   };
-
   console.warn = (...args) => {
-    try {
-      const message = args.map(safeArg).join(' ');
-      if (message.startsWith('[GodMode]') || ERROR_WORDS.test(message)) {
-        send(message.startsWith('[GodMode]') ? 'background_query_error' : 'ui_error', message, { operation: 'console.warn' });
-      }
-    } catch {}
+    if (args.some(arg => typeof arg === 'string' && errorWords.test(arg) && !observerNoise.test(arg))) {
+      send('ui_error', 'console.warn');
+    }
     originalWarn(...args);
   };
 
   function inspectNode(node) {
     if (!(node instanceof Element)) return;
-    const candidates = [node, ...node.querySelectorAll('[role="alert"],[aria-live="assertive"],[class*="toast" i],[class*="snackbar" i],[class*="notification" i],[class*="error" i]')];
-    for (const el of candidates.slice(0, 40)) {
-      const role = el.getAttribute('role') || '';
+    const candidates = node.querySelectorAll('[role="alert"],[aria-live="assertive"],[class*="toast" i],[class*="snackbar" i],[class*="notification" i],[class*="error" i]');
+    for (let i = -1; i < Math.min(candidates.length, 39); i++) {
+      const el = i < 0 ? node : candidates[i];
       const classes = typeof el.className === 'string' ? el.className : '';
-      const text = clean(el.textContent || '', 1800);
-      const errorSurface = role === 'alert' || /error|danger|snackbar|toast/i.test(classes);
-      if (text && errorSurface && (ERROR_WORDS.test(text) || /error|danger/i.test(classes))) {
-        send('ui_error', text, { operation: 'ui-notification' });
+      if (el.getAttribute('role') !== 'alert' && !/error|danger|snackbar|toast/i.test(classes)) continue;
+      const text = el.textContent?.slice(0, 1800);
+      if (text && (errorWords.test(text) || /error|danger/i.test(classes))) {
+        send('ui_error', 'ui-notification');
+        return;
       }
     }
   }
 
   function startObserver() {
-    if (!document.documentElement) return;
+    if (!document.documentElement || typeof MutationObserver !== 'function') return;
     const observer = new MutationObserver((mutations) => {
       try {
         for (const mutation of mutations) for (const node of mutation.addedNodes) inspectNode(node);

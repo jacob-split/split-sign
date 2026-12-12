@@ -8,6 +8,12 @@ Use the live jOS catalog and the existing Continuity task. Source lives on `jaco
 - Split Signature owns templates, immutable submission snapshots, per-signer audit events and executed PDFs. Access the authorized original through the exact submission and merchant document.
 - The jOS Control Plane owns the merchant record, active occurrences, delivery readiness, funding release and SMS challenge binding. The gateway sends account and completion notices to the apps inbox. A provider receipt and inbox observation are separate checks.
 
+## Signing page privacy
+
+Signature ships its own browser error reporter. The website proxy and signing host must return the exact script pinned in `app/views/layouts/_head_tags.html.erb`. It sends only fixed error categories, operation, HTTP status and source position. It omits signing URLs, freeform text, referrers, file names and stacks. The website receiver also filters older reports.
+
+If the client changes, update the URL version with the first 16 hex digits of the script SHA-256 and the integrity value with its base64 digest. Run `node --test script/test_browser_client.mjs`. Label the release image with the full hex digest in `split.signature.browser_client_sha256`. The platform timer verifies that label without modifying the file. Compare the rendered tag and served bytes on both hosts after the timer runs.
+
 ## Preparing agreements
 
 1. Use one merchant role in an unarchived reusable master in **Portal Agreements**. Give each field a clear name and stable ID. Set a known data path where the name is ambiguous. Place signature and initials controls where the person must approve. Use the application's date control for signing dates.

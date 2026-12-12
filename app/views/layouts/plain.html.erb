@@ -11,8 +11,7 @@
       <%= javascript_pack_tag 'application', defer: true %>
     <% end %>
     <%= stylesheet_pack_tag 'application', media: 'all' %>
-      <script src="/split-observability.js" data-split-observability="v1"></script>
-</head>
+  </head>
   <body>
     <% if flash.present? %><%= render 'shared/flash' %><% end %>
     <%= yield %>
