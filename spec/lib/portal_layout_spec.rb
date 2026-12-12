@@ -39,6 +39,19 @@ RSpec.describe Templates::PortalLayout do
     end
   end
 
+  it 'gives Payzli per-item amounts equal clearance from the printed dollar signs' do
+    # Measured right edges of the currency marks in the approved page 2 artwork.
+    entries = described_class::DOCUMENTS.fetch('4c27763d-5b95-4fb3-bfe9-65791bf44df1').values.flatten(1)
+    cells = entries.select { |page, _, y| page == 1 && y == 435.5 }.sort_by { |row| row[1] }
+    edges = [126.45, 179.72, 231.20, 280.52, 332.42, 383.57]
+    expect(cells.size).to eq(edges.size)
+    cells.zip(edges).each do |(_, x, _, _, _, size, align), edge|
+      expect([size, align]).to eq([9, 'left'])
+      gap = x + Submissions::GenerateResultAttachments::TEXT_LEFT_MARGIN - edge
+      expect(gap).to be_within(0.2).of(2.2)
+    end
+  end
+
   it 'fits the three address values on the same line without changing the reusable fields' do
     fields = described_class::LOCALITY.zip(%w[Denver CO 80202]).map { |id, str| text_field(id, str) }
     source = fields.deep_dup

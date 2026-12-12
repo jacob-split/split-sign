@@ -31,7 +31,7 @@ The merchant must verify the pending packet by SMS. Login, an admin Google sessi
 
 `MerchantSigningProof` checks the exact merchant and submission, the active Control Plane verification and the same submitter’s `send_2fa_sms`, `phone_verified` and `complete_verification` events. The channel, provider, profile, document and accepted verification reference must agree. Preserve the original event keys on retry. Never create synthetic verification evidence against a live submission.
 
-After verification, the signer may scroll all pages, edit their typed signature and initials, or choose signature-only review. **Sign and complete** applies the displayed marks to one agreement on explicit approval. Signatures cannot carry over to another document without a new approval. Another stage needs its own proof. Confirm the approved pages and the final download.
+After verification, the signer may scroll all pages, edit their typed signature and initials, or choose signature-only review. Both modes suggest first and last initials. Optional review uses plain labels for each signature and initials step. Keep technical field names in the mapping and audit only. **Sign and complete** applies the displayed marks to one agreement on explicit approval. Signatures cannot carry over to another document without a new approval. Another stage needs its own proof. Confirm the approved pages and the final download.
 
 ## Writeback and recovery
 
@@ -42,9 +42,13 @@ After verification, the signer may scroll all pages, edit their typed signature 
 
 ## Release and verification
 
+- Database container: `split-target-docuseal-postgres`
+- Redis container: `split-target-docuseal-redis-1`
+- App container: `split-target-docuseal-app-1`
+
 Surface serves `https://sign.split-llc.com` from `/srv/split-target/docuseal`. The app is `split-target-docuseal-app-1`. Preserve its data volume, `split-target-docuseal-postgres`, `split-target-docuseal-redis-1`, host-owned environment file, network aliases and [reserved address](../deploy/README.md). Keep root-owned credentials in place. Site and signing deployments must agree on the Portal API contract and available Control Plane schema.
 
-1. Use disposable PostgreSQL, Redis and a clean test app. Run the relevant request, service, job and library specs via `script/isolated_agent_request_test.py`. Run the Ruby `script/test_*.rb` checks, Python script and deploy tests and `python3 script/export_hq_api.py --check`. Verify typed signature rendering in production browser assets.
+1. Use disposable PostgreSQL, Redis and a clean test app. Run the relevant request, service, job and library specs via `script/isolated_agent_request_test.py`. Run the Ruby `script/test_*.rb` checks, Python script and deploy tests and `python3 script/export_hq_api.py --check`. Run `node --test script/test_portal_signing_text.mjs` and verify typed marks on the production browser assets. At phone width, check each review label and control, the last initials field, and the final PDF.
 2. Record the current image ID, source revision, container, route and database health. Build a pinned app image from reviewed main including the new fields, layout files, [discovery schema](hq-api.md) and production webpack manifest. Verify the source diff includes removals. Do not use an API-only overlay to release application code.
 3. Replace only the app. Preserve PostgreSQL, Redis, volume, secret file and both networks. Check the proxy and routing units. Read back the running revision and exact asset hashes. Verify loopback, public home and `/api/agent/readiness.json`, Rails and job startup and a protected read without logging private content.
 4. Verify private, non-cacheable responses for signed PDFs and byte ranges. Verify a nonbinding test packet with the matching Portal build. Check invalid proof denial, a single explicit approval per document, completion writeback, protected download, deferred receipt and both internal inbox events. Production health checks must not contact a customer. For a failed rollout restore the previous app and matching proxy configuration, then recheck the same paths.

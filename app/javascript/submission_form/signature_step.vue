@@ -5,10 +5,16 @@
   >
     <div
       class="flex justify-between items-end w-full mb-3.5 md:mb-4"
-      :class="{ 'mb-2': !field.description }"
+      :class="{ 'mb-2': !field.description, 'portal-step-controls': portalLabel }"
     >
+      <span
+        v-if="portalLabel"
+        class="portal-step-heading"
+        role="heading"
+        aria-level="2"
+      >{{ portalLabel }}</span>
       <label
-        v-if="showFieldNames"
+        v-else-if="showFieldNames"
         class="label text-xl sm:text-2xl py-0 field-name-label"
       >
         <MarkdownContent
@@ -137,6 +143,7 @@
       v-if="modelValue || computedPreviousValue"
       :src="attachmentsIndex[modelValue || computedPreviousValue].url"
       class="mx-auto bg-white border border-base-300 rounded max-h-44"
+      :style="portalLabel ? { maxHeight: '5rem', maxWidth: '100%', padding: '.375rem .625rem', objectFit: 'contain' } : null"
     >
     <FileDropzone
       v-if="format === 'upload' && !modelValue && !computedPreviousValue"
@@ -353,6 +360,10 @@ export default {
     submitter: {
       type: Object,
       required: true
+    },
+    portalLabel: {
+      type: String,
+      default: ''
     },
     showFieldNames: {
       type: Boolean,

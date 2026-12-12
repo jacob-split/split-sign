@@ -11806,11 +11806,11 @@
     },
     {
       "path": "app/controllers/api/active_storage_blobs_proxy_controller.rb",
-      "sha256": "f094486c3d18fa1f0b40fb4016d4576c1a96ab2f90c5a5ca93e25675ea622f39"
+      "sha256": "5ef16979ef33d388087b2e14f3a5df95a9320832c6387b36e2fe7b384adfc050"
     },
     {
       "path": "app/controllers/api/active_storage_blobs_proxy_legacy_controller.rb",
-      "sha256": "e57ea2e23bd1eb584bbb3fd8892271899949172b43184a6b3bb756fc4d45899c"
+      "sha256": "ac83c71c3315058e77302d78ab00728e4357089c3966603fea112adaaffc644b"
     },
     {
       "path": "app/controllers/api/agent_controller.rb",

@@ -8,7 +8,7 @@
     :scroll-el="scrollEl"
     :with-signature-id="withSignatureId"
     :attachments-index="attachmentsIndex"
-    :with-label="withFieldLabels && !isAnonymousChecboxes && showFieldNames"
+    :with-label="!portalSigningFlow && withFieldLabels && !isAnonymousChecboxes && showFieldNames"
     :current-step="currentStepFields"
     :scroll-padding="scrollPadding"
     @focus-step="[saveStep(), currentField?.type !== 'checkbox' ? isFormVisible = true : '', goToStep($event, false, true)]"
@@ -403,6 +403,7 @@
           <SignatureStep
             v-else-if="currentField.type === 'signature'"
             ref="currentStep"
+            :portal-label="portalLabel"
             :key="currentField.uuid"
             v-model="values[currentField.uuid]"
             :reason="values[currentField.preferences?.reason_field_uuid]"
@@ -430,6 +431,7 @@
           <InitialsStep
             v-else-if="currentField.type === 'initials'"
             ref="currentStep"
+            :portal-label="portalLabel"
             :key="currentField.uuid"
             v-model="values[currentField.uuid]"
             :field="currentField"
@@ -596,6 +598,7 @@ import FormulaFieldAreas from './formula_areas'
 import ImageStep from './image_step'
 import SignatureStep from './signature_step'
 import PortalApproval from './portal_approval'
+import { portalReviewLabel } from './portal_signing_text.mjs'
 import InitialsStep from './initials_step'
 import AttachmentStep from './attachment_step'
 import MultiSelectStep from './multi_select_step'
@@ -986,6 +989,9 @@ export default {
           return f.required && isEmpty(this.values[f.uuid])
         })
       })
+    },
+    portalLabel () {
+      return this.portalSigningFlow ? portalReviewLabel(this.currentField) : ''
     },
     portalActions () {
       if (!this.portalSigningFlow || this.individualReview || this.currentStep !== 0 || this.dryRun ||
@@ -1747,3 +1753,19 @@ export default {
   }
 }
 </script>
+
+<style>
+.portal-step-controls {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+.portal-step-heading {
+  flex: 1 1 8rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+</style>

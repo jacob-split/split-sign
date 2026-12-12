@@ -76,6 +76,7 @@
 
 <script>
 import { cropCanvasAndExportToPNG } from './crop_canvas'
+import { portalInitials } from './portal_signing_text.mjs'
 import { withSafeFetchOptions } from '../lib/safe_fetch_options'
 
 // Typed marks are rendered locally, only after the signer accepts this document.
@@ -110,10 +111,9 @@ export default {
   emits: ['review', 'busy'],
   data () {
     const name = this.submitter.name.trim()
-    const parts = name.split(/\s+/)
     return {
       signature: name,
-      initials: [parts[0], ...(parts.length > 1 ? [parts[parts.length - 1]] : [])].map(p => Array.from(p)[0]).join('').toUpperCase(),
+      initials: portalInitials(name),
       busy: false,
       error: ''
     }

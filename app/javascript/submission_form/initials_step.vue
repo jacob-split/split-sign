@@ -2,10 +2,16 @@
   <div dir="auto">
     <div
       class="flex justify-between items-end w-full mb-3.5 md:mb-4"
-      :class="{ 'mb-2': !field.description }"
+      :class="{ 'mb-2': !field.description, 'portal-step-controls': portalLabel }"
     >
+      <span
+        v-if="portalLabel"
+        class="portal-step-heading"
+        role="heading"
+        aria-level="2"
+      >{{ portalLabel }}</span>
       <label
-        v-if="showFieldNames"
+        v-else-if="showFieldNames"
         class="label text-xl sm:text-2xl py-0 field-name-label"
       >
         <MarkdownContent
@@ -18,7 +24,7 @@
       </label>
       <div class="space-x-2 flex flex-none">
         <span
-          v-if="isDrawInitials"
+          v-if="!portalLabel && isDrawInitials"
           class="md:tooltip"
           :data-tip="t('type_initial')"
         >
@@ -35,7 +41,7 @@
           </a>
         </span>
         <span
-          v-else
+          v-else-if="!portalLabel"
           class="md:tooltip ml-2"
           :data-tip="t('draw_initials')"
         >
@@ -52,6 +58,7 @@
           </a>
         </span>
         <span
+          v-if="!portalLabel"
           class="md:tooltip"
           :data-tip="t('click_to_upload')"
         >
@@ -117,6 +124,7 @@
       v-if="modelValue || computedPreviousValue"
       :src="attachmentsIndex[modelValue || computedPreviousValue].url"
       class="mx-auto bg-white border border-base-300 rounded max-h-44"
+      :style="portalLabel ? { maxHeight: '3.25rem', maxWidth: '100%', padding: '.375rem .625rem', objectFit: 'contain' } : null"
     >
     <div class="relative">
       <div
@@ -155,6 +163,7 @@ import SignaturePad from 'signature_pad'
 import AppearsOn from './appears_on'
 import MarkdownContent from './markdown_content'
 import SignatureStep from './signature_step'
+import { portalInitials } from './portal_signing_text.mjs'
 import { withSafeFetchOptions } from '../lib/safe_fetch_options'
 
 const scale = 3
@@ -188,6 +197,10 @@ export default {
     submitterSlug: {
       type: String,
       required: true
+    },
+    portalLabel: {
+      type: String,
+      default: ''
     },
     showFieldNames: {
       type: Boolean,
@@ -359,7 +372,9 @@ export default {
     },
     initTextInitial () {
       if (this.submitter.name) {
-        this.$refs.textInput.value = this.submitter.name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase() || '').join('')
+        this.$refs.textInput.value = this.portalLabel
+          ? portalInitials(this.submitter.name)
+          : this.submitter.name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase() || '').join('')
       }
 
       if (this.$refs.textInput.value) {
