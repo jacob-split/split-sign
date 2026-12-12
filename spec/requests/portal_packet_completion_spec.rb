@@ -71,6 +71,17 @@ describe 'Portal packet generation and signing' do
       ProcessSubmitterCompletionJob.new.perform('submitter_id' => signer.id)
       expect(signer.reload.documents).not_to be_empty
       expect(CompletedDocument.where(submitter_id: signer.id).first.sha256).to be_present
+      file = ActiveStorage::Blob.proxy_url(signer.documents.first.blob, expires_at: 1.minute.from_now)
+      get URI(file).request_uri
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to start_with('%PDF')
+      expect(response.headers['Cache-Control']).to include('no-store')
+      expect(response.headers['Cache-Control']).not_to include('public')
+      get URI(file).request_uri, headers: { 'Range' => 'bytes=0-3' }
+      expect(response).to have_http_status(:partial_content)
+      expect(response.body).to eq('%PDF')
+      expect(response.headers['Cache-Control']).to include('no-store')
+      expect(response.headers['Cache-Control']).not_to include('public')
       expect(ControlPlaneClient).to have_received(:upsert_merchant_document)
         .with(hash_including(merchant_id:, submission_id: signer.submission_id, status: 'signed'))
     end

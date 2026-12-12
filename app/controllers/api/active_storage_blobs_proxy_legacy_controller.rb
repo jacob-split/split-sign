@@ -30,15 +30,16 @@ module Api
         return render json: { error: 'Not authenticated' }, status: :unauthorized
       end
 
+      # A signed file URL is time-limited. Shared caches must never outlive
+      # that authorization, including when a PDF viewer requests a byte range.
+      response.headers['Cache-Control'] = 'private, no-store'
       if request.headers['Range'].present?
         send_blob_byte_range_data blob, request.headers['Range']
       else
-        http_cache_forever public: true do
-          response.headers['Accept-Ranges'] = 'bytes'
-          response.headers['Content-Length'] = blob.byte_size.to_s
+        response.headers['Accept-Ranges'] = 'bytes'
+        response.headers['Content-Length'] = blob.byte_size.to_s
 
-          send_blob_stream blob, disposition: params[:disposition]
-        end
+        send_blob_stream blob, disposition: params[:disposition]
       end
     end
     # rubocop:enable Metrics
